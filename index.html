@@ -9,6 +9,13 @@
 <meta property="og:description" content="Market models and the local systems underneath them. Founder of Cohorra.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://zainalzh.github.io/">
+<meta property="og:image" content="https://raw.githubusercontent.com/ZainAlzh/ZainAlzh/main/assets/systems-stack-dark.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@zain_alzh">
+<meta name="twitter:title" content="Zain · Cohorra">
+<meta name="twitter:description" content="Market models and the local systems underneath them. Founder of Cohorra.">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/ZainAlzh/ZainAlzh/main/assets/systems-stack-dark.png">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23172557'/%3E%3Cg fill='%23f4f5f7'%3E%3Ccircle cx='21.5' cy='6.47' r='2.9'/%3E%3Ccircle cx='15.18' cy='5.03' r='2.45'/%3E%3Ccircle cx='9.14' cy='7.4' r='2.37'/%3E%3Ccircle cx='5.49' cy='12.76' r='2.28'/%3E%3Ccircle cx='5.49' cy='19.24' r='2.2'/%3E%3Ccircle cx='9.14' cy='24.6' r='2.12'/%3E%3Ccircle cx='15.18' cy='26.97' r='2.03'/%3E%3Ccircle cx='21.5' cy='25.53' r='1.95'/%3E%3C/g%3E%3C/svg%3E">
 <title>Zain · Cohorra</title>
 <script>
 (function () {
@@ -569,6 +576,7 @@ section.band:last-of-type {
   color: var(--quiet);
   align-self: flex-start;
   border-bottom: 1px solid transparent;
+  white-space: nowrap;
 }
 
 .metric-src:hover {
@@ -1076,8 +1084,8 @@ footer.site-foot {
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">#1</div>
-            <div class="metric-desc">Lossless (0-ULP, 91.0 SparkIndex) TP=4 DeepSeek-V4.1-Flash on SparkModelBench P5</div>
+            <div class="metric-val">#1 · 91.0</div>
+            <div class="metric-desc">Lossless (0-ULP) TP=4 DeepSeek-V4.1-Flash on SparkModelBench P5 (externally audited PR #236)</div>
           </div>
           <a class="metric-src" href="https://github.com/Cohorra/cohorra-ds41-fast">cohorra-ds41-fast ↗</a>
         </div>
@@ -1085,28 +1093,28 @@ footer.site-foot {
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">342.5 tok/s</div>
-            <div class="metric-desc">Single-stream decode on 3x RTX PRO 6000 (sm_120) TP=3 Marlin + MTP-5 (GSM8K 5/5)</div>
+            <div class="metric-val">316.2 tok/s</div>
+            <div class="metric-desc">C8 aggregate lossless throughput on 4x GB10 (151.6 code, 202.2 struct, 24/24 128K needles)</div>
           </div>
-          <a class="metric-src" href="https://github.com/ZainAlzh/blackwell-tp3-vllm">blackwell-tp3-vllm ↗</a>
+          <a class="metric-src" href="https://github.com/Enntity/sparkmodelbench/pull/236">audited PR #236 ↗</a>
         </div>
 
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">16.9 us</div>
-            <div class="metric-desc">10 KiB all-reduce over switchless 200 Gb/s ConnectX-7 RoCEv2 (vs 91 us NCCL)</div>
-          </div>
-          <a class="metric-src" href="https://github.com/Cohorra/dgx-spark-networking">dgx-spark-networking ↗</a>
-        </div>
-
-        <div class="metric-cell">
-          <div>
-            <div class="metric-tick"></div>
-            <div class="metric-val">630 MiB/s</div>
-            <div class="metric-desc">Pure-Rust dynamic-Huffman DEFLATE in barehttp (0 unsafe, 7 deps, 94.9k req/s)</div>
+            <div class="metric-val">94.9k req/s</div>
+            <div class="metric-desc">HTTP/1.1 keep-alive loopback in barehttp (0 unsafe Rust, 7 direct deps, 630.1 MiB/s DEFLATE)</div>
           </div>
           <a class="metric-src" href="https://github.com/ZainAlzh/barehttp">barehttp ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">+1.3k LOC</div>
+            <div class="metric-desc">C/RDMA delta (lockless ibv_td, ARM64 dmb oshld, Hop-1 SQ drain, ASan/UBSan sim) over CX-7 16.9 us baseline</div>
+          </div>
+          <a class="metric-src" href="https://github.com/Cohorra/dgx-spark-networking">dgx-spark-net ↗</a>
         </div>
 
         <div class="metric-cell">
@@ -1115,23 +1123,23 @@ footer.site-foot {
             <div class="metric-val">222</div>
             <div class="metric-desc">Live crypto, equity, and commodity markets served on Cohorra Core and Desk</div>
           </div>
-          <a class="metric-src" href="https://cohorra.com/scorecard">cohorra.com/scorecard ↗</a>
+          <a class="metric-src" href="https://cohorra.com/scorecard">cohorra/scorecard ↗</a>
         </div>
 
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">&lt; 1e-5</div>
-            <div class="metric-desc">Max abs error vs single-rank SDPA on 2x2 ring CFG+Ulysses SP multi-process Gloo CI</div>
+            <div class="metric-val">1,024 paths</div>
+            <div class="metric-desc">Procedural R32F WebGL2 Monte Carlo fan &amp; SDF candles in glchart (0 runtime deps, live demo)</div>
           </div>
-          <a class="metric-src" href="https://github.com/ZainAlzh/ulysses-dit-dist">ulysses-dit-dist ↗</a>
+          <a class="metric-src" href="https://zainalzh.github.io/glchart/">glchart demo ↗</a>
         </div>
 
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">581</div>
-            <div class="metric-desc">Automated security &amp; crypto CI tests (+ 6 Playwright E2E specs) on securechat</div>
+            <div class="metric-val">581 + 6</div>
+            <div class="metric-desc">Automated security &amp; crypto CI tests plus 6 Playwright E2E/CSP specs on securechat</div>
           </div>
           <a class="metric-src" href="https://github.com/ZainAlzh/securechat">securechat ↗</a>
         </div>
@@ -1139,10 +1147,10 @@ footer.site-foot {
         <div class="metric-cell">
           <div>
             <div class="metric-tick"></div>
-            <div class="metric-val">0 deps</div>
-            <div class="metric-desc">Runtime dependencies across @cohorra/mcp, glchart, spark-router, clock-control &amp; workers-mcp</div>
+            <div class="metric-val">0.096 s</div>
+            <div class="metric-desc">TTFT on 3x RTX PRO 6000 (sm_120) TP=3 Marlin + MTP-5 (342.5 tok/s on MTP-5 count probe)</div>
           </div>
-          <a class="metric-src" href="#oss">open source ledger ↓</a>
+          <a class="metric-src" href="https://github.com/ZainAlzh/blackwell-tp3-vllm">blackwell-tp3 ↗</a>
         </div>
       </div>
     </section>
@@ -1160,11 +1168,6 @@ footer.site-foot {
       <div class="stack-well">
         <div class="stack-svg-wrap">
           <svg class="stack-svg" viewBox="0 0 820 318" role="img" aria-label="Four-tier architecture schematic linking hardware, serving, multi-agent control, and markets repositories">
-            <!-- Vertical flow connectors -->
-            <line class="conn" x1="210" y1="68" x2="210" y2="294"/>
-            <line class="conn" x1="415" y1="68" x2="415" y2="294"/>
-            <line class="conn" x1="620" y1="68" x2="620" y2="294"/>
-
             <!-- Tier 4: Markets & Interfaces -->
             <text class="tier-lbl" x="4" y="31">T4 · MARKETS</text>
             <text class="tier-lbl" x="4" y="45">&amp; INTERFACES</text>
@@ -1248,7 +1251,7 @@ footer.site-foot {
             <a href="#repo-dgx-spark-networking">
               <rect class="node-box lapis" x="116" y="244" width="342" height="50"/>
               <text class="node-title" x="128" y="265">Cohorra/dgx-spark-networking</text>
-              <text class="node-sub" x="128" y="281">200 Gb/s ConnectX-7 RoCEv2 · lockless ibv_td · 16.9 us all-reduce</text>
+              <text class="node-sub" x="128" y="281">Lockless ibv_td · ARM64 dmb oshld · Hop-1 SQ drain (fork of v0.9.4)</text>
             </a>
             <a href="#repo-spark-clock-control">
               <rect class="node-box" x="468" y="244" width="346" height="50"/>
@@ -1291,7 +1294,7 @@ footer.site-foot {
           <div class="m-tier">
             <div class="m-tier-lbl">T1 · Metal, Collectives &amp; Thermal</div>
             <div class="m-nodes">
-              <a class="m-node lapis" href="#repo-dgx-spark-networking"><strong>dgx-spark-networking</strong><span>16.9 us RoCEv2</span></a>
+              <a class="m-node lapis" href="#repo-dgx-spark-networking"><strong>dgx-spark-networking</strong><span>ibv_td + ARM64</span></a>
               <a class="m-node" href="#repo-spark-clock-control"><strong>spark-clock-control</strong><span>NVML + X925</span></a>
             </div>
           </div>
@@ -1342,8 +1345,8 @@ footer.site-foot {
               </a>
               <span class="repo-stack">C (ibverbs/mlx5) · Python</span>
             </div>
-            <div class="repo-desc">Switchless 200 Gb/s ConnectX-7 RoCEv2 relay mesh with lockless thread domains (ibv_td), ARM64 outer-shareable memory barriers, and an ASan/UBSan offline RDMA state-machine simulator.</div>
-            <div class="repo-receipt">16.9 us all-reduce</div>
+            <div class="repo-desc">Fork of christopherowen/dgx-spark-networking v0.9.4 (16.9 us baseline) adding +1.3k LOC C/RDMA: lockless ConnectX-7 thread domains (ibv_td), ARM64 outer-shareable memory barriers, Hop-1 SQ draining, and an ASan/UBSan simulator.</div>
+            <div class="repo-receipt">ibv_td · ASan/UBSan</div>
           </li>
 
           <li class="repo-row" id="repo-blackwell-tp3-vllm">
@@ -1351,8 +1354,8 @@ footer.site-foot {
               <a class="repo-slug" href="https://github.com/ZainAlzh/blackwell-tp3-vllm">ZainAlzh/blackwell-tp3-vllm</a>
               <span class="repo-stack">Python · Triton · Shell</span>
             </div>
-            <div class="repo-desc">Non-mutating TP=3 head/MoE padding (64 to 66, 2048 to 2112) and sm_120 Triton sparse MLA overlays for GLM-5.3-Flash-NVFP4 on 3x RTX PRO 6000, with full 13-trial A/B ladder.</div>
-            <div class="repo-receipt">342.5 tok/s · GSM8K 5/5</div>
+            <div class="repo-desc">Non-mutating TP=3 head/MoE padding (64 to 66, 2048 to 2112) and sm_120 Triton sparse MLA overlays for GLM-5.3-Flash-NVFP4 on 3x RTX PRO 6000, with full 13-trial A/B ladder (342.5 tok/s on MTP-5 count probe, 0.096 s TTFT).</div>
+            <div class="repo-receipt">0.096 s TTFT · 13 trials</div>
           </li>
 
           <li class="repo-row" id="repo-ulysses-dit-dist">
@@ -1403,7 +1406,7 @@ footer.site-foot {
               <span class="repo-stack">Python · Tree-sitter · Qdrant · MCP</span>
             </div>
             <div class="repo-desc">Self-hosted AST graph, SQLite FTS5, Qdrant, and cross-encoder reranker behind fail-closed flock atomic generation swaps and rollbacks, exposing 8 REST routes and 5 FastMCP tools.</div>
-            <div class="repo-receipt">1.00 recall@10 · 0 fab</div>
+            <div class="repo-receipt">8 REST · 5 MCP · 20 tests</div>
           </li>
 
           <li class="repo-row" id="repo-local-llm-workers-mcp">
