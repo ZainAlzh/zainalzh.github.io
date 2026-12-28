@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Replacing ~400 transitive Rust networking crates with 5,397 lines of #![forbid(unsafe_code)] Rust: 3-stage TLS 1.3 NewSessionTicket connection pooling and 630.1 MiB/s pure-Rust DEFLATE.">
+<meta property="og:title" content="Collapsing 400 Rust Crates to 7: TLS 1.3 NewSessionTicket Pool Traps and 630 MiB/s Pure-Rust DEFLATE">
+<meta property="og:description" content="How barehttp replaces hyper, reqwest, tokio-tungstenite, flate2, url, and http with 7 direct dependencies, zero unsafe, ticket-safe TLS 1.3 pooling, and slice-by-8 CRC-32.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://zainalzh.github.io/writing/barehttp-tls13-deflate.html">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:site" content="@zain_alzh">
+<meta name="twitter:title" content="Collapsing 400 Rust Crates to 7: TLS 1.3 Pool Traps &amp; 630 MiB/s Pure-Rust DEFLATE">
+<meta name="twitter:description" content="3-stage idle_and_open() TLS 1.3 pooling, five zero-unsafe DEFLATE/gzip optimizations verified across 5,000+ damaged streams, and 94,926 req/s loopback HTTP/1.1.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23172557'/%3E%3Cg fill='%23f4f5f7'%3E%3Ccircle cx='21.5' cy='6.47' r='2.9'/%3E%3Ccircle cx='15.18' cy='5.03' r='2.45'/%3E%3Ccircle cx='9.14' cy='7.4' r='2.37'/%3E%3Ccircle cx='5.49' cy='12.76' r='2.28'/%3E%3Ccircle cx='5.49' cy='19.24' r='2.2'/%3E%3Ccircle cx='9.14' cy='24.6' r='2.12'/%3E%3Ccircle cx='15.18' cy='26.97' r='2.03'/%3E%3Ccircle cx='21.5' cy='25.53' r='1.95'/%3E%3C/g%3E%3C/svg%3E">
+<title>Collapsing 400 Rust Crates to 7: TLS 1.3 NewSessionTicket Pool Traps and 630 MiB/s Pure-Rust DEFLATE · Zain</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('zain-theme');
+    var theme = saved === 'paper' || saved === 'night'
+      ? saved
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'paper' : 'night');
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {
+    document.documentElement.dataset.theme = 'night';
+  }
+})();
+</script>
+<style>
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-Regular-v1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-Medium-v1.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-SemiBold-v1.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --ground: #08090b;
+  --surface: #111318;
+  --code-bg: #0c0e13;
+  --ink: #f4f5f7;
+  --soft: #b4b7c0;
+  --quiet: #8a8e9a;
+  --line: #24262d;
+  --lapis: #172557;
+  --lapis-tint: #0f1637;
+  --lapis-line: #33427f;
+  --lapis-quiet: #a9b3d9;
+  --signal: #8fb2ff;
+  --ochre: #e2a24b;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, 'Liberation Serif', serif;
+  --sans: 'Cohorra Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --ground: #f3f1ec;
+  --surface: #eae6dd;
+  --code-bg: #e5e0d5;
+  --ink: #12162a;
+  --soft: #3b4059;
+  --quiet: #5c6178;
+  --line: #cfcbc1;
+  --lapis: #172557;
+  --lapis-tint: #e3e7f5;
+  --lapis-line: #b9c2e2;
+  --lapis-quiet: #4a5380;
+  --signal: #1f4fb0;
+  --ochre: #9a5d10;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  background: var(--ground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.66;
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a { color: inherit; text-decoration: none; }
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.wordmark {
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.wordmark-role {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+  letter-spacing: 0.04em;
+}
+
+.sheet-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: var(--quiet);
+}
+
+.sheet-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  min-height: 32px;
+  font: inherit;
+  color: var(--quiet);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.sheet-btn:hover { color: var(--ink); }
+.sheet-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.sheet-sep { color: var(--line); user-select: none; }
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px 80px;
+}
+
+.rail { display: none; }
+.main { min-width: 0; }
+
+@media (min-width: 960px) {
+  .topbar { display: none; }
+  .page {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 56px;
+    padding: 56px 40px 104px;
+    align-items: start;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 56px;
+    padding-right: 24px;
+    border-right: 1px solid var(--line);
+    min-height: calc(100vh - 112px);
+  }
+  .rail-head {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail-head .wordmark {
+    display: block;
+    font-size: 1.65rem;
+    margin-bottom: 8px;
+  }
+  .rail-back {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--signal);
+  }
+  .rail-back:hover { text-decoration: underline; }
+  .rail-nav {
+    list-style: none;
+    margin: 20px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail-nav a {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    padding: 6px 0 6px 10px;
+    margin-left: -12px;
+    font-size: 0.84rem;
+    line-height: 1.35;
+    color: var(--quiet);
+    border-left: 2px solid transparent;
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+  .rail-nav a:hover { color: var(--ink); }
+  .rail-nav a.active {
+    color: var(--ink);
+    font-weight: 500;
+    border-left-color: var(--ochre);
+  }
+  .rail-nav .num {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--ochre);
+    width: 18px;
+    flex-shrink: 0;
+  }
+  .rail-foot {
+    margin-top: auto;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rail-links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--quiet);
+  }
+  .rail-links a:hover { color: var(--signal); }
+  .rail-links .rail-sec {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ochre);
+    font-size: 0.66rem;
+    margin-top: 4px;
+  }
+}
+
+.article-head {
+  padding: 36px 0 40px;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 960px) {
+  .article-head { padding: 4px 0 44px; }
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ochre);
+  display: inline-block;
+}
+
+.article-head h1 {
+  font-family: var(--serif);
+  font-size: clamp(1.95rem, 4.1vw, 2.95rem);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.022em;
+  max-width: 24ch;
+  margin: 0 0 20px;
+  color: var(--ink);
+}
+
+.article-head h1 code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 0.86em;
+}
+
+.sec-title code {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-transform: none;
+  font-size: 0.94em;
+}
+
+.article-lede {
+  font-size: 1.03rem;
+  line-height: 1.68;
+  color: var(--soft);
+  max-width: 66ch;
+  margin: 0 0 24px;
+}
+
+.meta-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+
+@media (min-width: 720px) {
+  .meta-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.meta-cell {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.meta-k {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  margin-bottom: 4px;
+}
+
+.meta-v {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.head-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-family: var(--mono);
+  font-size: 0.79rem;
+}
+
+.inline-link {
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.inline-link:hover {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+
+section.band {
+  padding: 44px 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 28px;
+}
+
+section.band:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 24px;
+}
+
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+  flex-wrap: wrap;
+}
+
+.sec-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sec-num {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ochre);
+  letter-spacing: 0.08em;
+}
+
+.sec-title {
+  font-family: var(--sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0;
+}
+
+.sec-sub {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--quiet);
+}
+
+.prose p {
+  margin: 0 0 18px;
+  max-width: 68ch;
+  color: var(--soft);
+  font-size: 0.99rem;
+  line-height: 1.74;
+}
+
+.prose p:last-child { margin-bottom: 0; }
+
+.prose h3 {
+  font-family: var(--sans);
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 28px 0 10px;
+  letter-spacing: -0.01em;
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  max-width: 68ch;
+  color: var(--soft);
+  font-size: 0.96rem;
+  line-height: 1.7;
+}
+
+.prose li { margin-bottom: 8px; }
+.prose li:last-child { margin-bottom: 0; }
+.prose strong { color: var(--ink); font-weight: 600; }
+
+.prose a {
+  color: var(--signal);
+  border-bottom: 1px solid var(--lapis-line);
+}
+
+.prose a:hover { border-bottom-color: var(--signal); }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+}
+
+.diagram-well {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+  margin: 24px 0;
+}
+
+.diagram-well svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.diagram-cap {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--quiet);
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.code-fig {
+  margin: 22px 0;
+  border: 1px solid var(--line);
+  background: var(--code-bg);
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.73rem;
+}
+
+.code-bar a { color: var(--signal); border-bottom: 0; }
+.code-bar a:hover { text-decoration: underline; }
+.code-lang { color: var(--quiet); text-transform: uppercase; letter-spacing: 0.08em; }
+
+.code-fig pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.56;
+  color: var(--ink);
+}
+
+.code-fig pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.c-kw { color: var(--signal); font-weight: 500; }
+.c-cm { color: var(--quiet); }
+.c-lit { color: var(--ochre); }
+.c-pp { color: var(--lapis-quiet); }
+
+.note-box {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--ochre);
+  padding: 18px 20px;
+  margin: 22px 0;
+}
+
+.note-box.lapis {
+  background: var(--lapis-tint);
+  border-top-color: var(--lapis-line);
+  border-right-color: var(--lapis-line);
+  border-bottom-color: var(--lapis-line);
+  border-left-color: var(--lapis);
+}
+
+.note-title {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+.note-box p {
+  margin: 0 0 10px;
+  font-size: 0.93rem;
+  line-height: 1.66;
+  color: var(--soft);
+  max-width: none;
+}
+
+.note-box p:last-child { margin-bottom: 0; }
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 22px 0;
+  border: 1px solid var(--line);
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+
+table.data-table th,
+table.data-table td {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.data-table tr:last-child td { border-bottom: 0; }
+
+table.data-table th {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  background: var(--surface);
+}
+
+table.data-table td { color: var(--soft); }
+table.data-table td.num,
+table.data-table th.num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+table.data-table td.mono {
+  font-family: var(--mono);
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+table.data-table td strong { color: var(--ink); }
+
+.hard-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin: 22px 0;
+}
+
+@media (min-width: 720px) {
+  .hard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.hard-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 16px 18px;
+}
+
+.hard-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.hard-name {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.hard-tag {
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  color: var(--ochre);
+  white-space: nowrap;
+}
+
+.hard-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.58;
+  color: var(--soft);
+}
+
+.more-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+@media (min-width: 720px) {
+  .more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.essay-card {
+  display: block;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 18px 18px 16px;
+  transition: border-color 120ms ease;
+}
+
+.essay-card:hover { border-color: var(--signal); }
+
+.essay-k {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ochre);
+  margin-bottom: 6px;
+}
+
+.essay-t {
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.28;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.essay-d {
+  font-size: 0.85rem;
+  line-height: 1.52;
+  color: var(--soft);
+}
+
+footer.site-foot {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--quiet);
+}
+
+/* SVG classes */
+.svg-panel { fill: var(--ground); stroke: var(--line); stroke-width: 1; }
+.svg-lapis { fill: var(--lapis-tint); stroke: var(--lapis-line); stroke-width: 1; }
+.svg-node { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.svg-keep { fill: var(--lapis-tint); stroke: var(--signal); stroke-width: 1.3; }
+.svg-evict { fill: var(--surface); stroke: var(--ochre); stroke-width: 1.3; }
+.svg-title { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; fill: var(--ochre); }
+.svg-head { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: var(--ink); }
+.svg-sub { font-family: var(--sans); font-size: 10px; fill: var(--soft); }
+.svg-mono { font-family: var(--mono); font-size: 9.5px; fill: var(--quiet); }
+.svg-sig { stroke: var(--signal); stroke-width: 1.5; fill: none; }
+.svg-ochre { stroke: var(--ochre); stroke-width: 1.5; fill: none; }
+.svg-dash { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-brand">
+    <a class="wordmark" href="../index.html">Zain</a>
+    <span class="wordmark-role">Writing · 02</span>
+  </div>
+  <div class="sheet-switch" role="group" aria-label="Color sheet">
+    <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+    <span class="sheet-sep">/</span>
+    <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="rail" aria-label="Essay navigation">
+    <div class="rail-head">
+      <a class="wordmark" href="../index.html">Zain</a>
+      <a class="rail-back" href="../index.html">&larr; Back to index</a>
+    </div>
+
+    <ul class="rail-nav">
+      <li><a href="#collapse"><span class="num">01</span>400 Crates to 7</a></li>
+      <li><a href="#tls-pool"><span class="num">02</span>TLS 1.3 Pool Trap</a></li>
+      <li><a href="#state-machine"><span class="num">03</span>3-Stage State Machine</a></li>
+      <li><a href="#deflate"><span class="num">04</span>5 DEFLATE Speedups</a></li>
+      <li><a href="#hardening"><span class="num">05</span>HTTP &amp; WS Hardening</a></li>
+      <li><a href="#benchmarks"><span class="num">06</span>Benchmarks &amp; Scope</a></li>
+    </ul>
+
+    <div class="rail-foot">
+      <div class="sheet-switch" role="group" aria-label="Color sheet">
+        <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+        <span class="sheet-sep">/</span>
+        <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+      </div>
+      <div class="rail-links">
+        <span class="rail-sec">Repository</span>
+        <a href="https://github.com/ZainAlzh/barehttp">ZainAlzh/barehttp &#8599;</a>
+        <span class="rail-sec">Other essays</span>
+        <a href="gb10-roce-arm64-barriers.html">01 · ARM64 RoCE &amp; GB10</a>
+        <a href="forward-only-market-eval.html">03 · Forward-only eval</a>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="article-head">
+      <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span>Systems Note 02 · Rust 2024 / TLS 1.3 / RFC 1951</div>
+      <h1>Collapsing 400 Rust Crates to 7: TLS 1.3 <code>NewSessionTicket</code> Pool Traps and 630 MiB/s Pure-Rust DEFLATE</h1>
+      <p class="article-lede">
+        Auditing third-party licenses for Cohorra Desk revealed roughly 400 Rust crates linked into the client, nearly half of them pulled in by <code>hyper</code>, <code>reqwest</code>, <code>tokio-tungstenite</code>, <code>flate2</code>, <code>url</code>, and <code>http</code> just to speak HTTP/1.1, SSE, WebSockets, and gzip. Replacing them with one 5,397-line <code>#![forbid(unsafe_code)]</code> crate taught us two hard transport lessons: how TLS 1.3 post-handshake records break naive socket pools, and how fast pure-safe Rust DEFLATE gets once you respect the CPU's critical path.
+      </p>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <div class="meta-k">Production Source</div>
+          <div class="meta-v">5,397 LOC · 0 unsafe</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">Direct Dependencies</div>
+          <div class="meta-v">7 crates (down ~400)</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">HTTP / WS Loopback</div>
+          <div class="meta-v">94.9k req/s · 98.4k rtt/s</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">DEFLATE / Stored Gzip</div>
+          <div class="meta-v">630.1 / 2,798.5 MiB/s</div>
+        </div>
+      </div>
+
+      <div class="head-links">
+        <a class="inline-link" href="https://github.com/ZainAlzh/barehttp">ZainAlzh/barehttp &#8599;</a>
+        <a class="inline-link" href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L461-L525">idle_and_open() source &#8599;</a>
+        <a class="inline-link" href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L270-L616">DEFLATE &amp; CRC-32 source &#8599;</a>
+      </div>
+    </header>
+
+    <!-- 01 DEPENDENCY COLLAPSE & LOC -->
+    <section class="band" id="collapse">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">01</span>
+          <h2 class="sec-title">The dependency collapse &amp; explicit crypto binding</h2>
+        </div>
+        <span class="sec-sub">5,397 source LOC · #![forbid(unsafe_code)] · 7 direct deps</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Standard Rust networking stacks are optimized for generality: HTTP/2 multiplexing, HTTP/3 stubs, pluggable TLS backends, tower middleware layers, and C zlib shims. When your application only needs a rock-solid HTTP/1.1 client with keep-alive pooling, Server-Sent Events, RFC 6455 WebSockets, WHATWG URL parsing, and gzip decompression, that generality costs you hundreds of transitive crates, slow cold builds, and a sprawling license/audit surface.
+        </p>
+        <p>
+          <a href="https://github.com/ZainAlzh/barehttp"><code>barehttp</code></a> replaces that entire stack with <strong>5,397 lines of non-test source code</strong> (including the 525-line test-only differential oracle <code>gzip_reference.rs</code>; 7,451 total lines across <code>src/*.rs</code> with inline tests), enforced by <code>#![forbid(unsafe_code)]</code> at <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/lib.rs#L1"><code>src/lib.rs:1</code></a> and built directly on exactly <strong>7 direct dependencies</strong>: <code>tokio</code>, <code>rustls</code>, <code>tokio-rustls</code>, <code>aws-lc-rs</code>, <code>rustls-platform-verifier</code>, <code>serde</code>, and <code>serde_json</code>.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Module</th>
+              <th class="num">Prod LOC</th>
+              <th class="num">Total LOC</th>
+              <th>Responsibility</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs">src/http.rs</a></td>
+              <td class="num">1,963</td>
+              <td class="num">3,155</td>
+              <td>HTTP/1.1 client, TLS 1.3 keep-alive pool, SSE chunk streaming, HTTP/CONNECT proxies, redirects</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/ws.rs">src/ws.rs</a></td>
+              <td class="num">929</td>
+              <td class="num">1,133</td>
+              <td>RFC 6455 WebSocket client &amp; server, fragmented reassembly, cursor framing, close handshake</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/url.rs">src/url.rs</a></td>
+              <td class="num">692</td>
+              <td class="num">808</td>
+              <td>WHATWG URL parser, full-width dot folding, octal/hex IPv4 canonicalization, RFC 3986 resolution</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs">src/gzip.rs</a></td>
+              <td class="num">618</td>
+              <td class="num">1,149</td>
+              <td>Pure-Rust RFC 1951/1952 DEFLATE/gzip: 9-bit Huffman LUT, period-doubling LZ77, Slice-by-8 CRC-32</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip_reference.rs">src/gzip_reference.rs</a></td>
+              <td class="num">525</td>
+              <td class="num">525</td>
+              <td>Test-only simple reference decoder (<code>#[cfg(test)]</code>) used as the differential fuzzing oracle</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/headers.rs">src/headers.rs</a></td>
+              <td class="num">452</td>
+              <td class="num">452</td>
+              <td>RFC 9110 <code>tchar</code> header validation, <code>HeaderValue::set_sensitive(true)</code> redaction</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/tls.rs">src/tls.rs</a></td>
+              <td class="num">133</td>
+              <td class="num">144</td>
+              <td>OS-native trust (<code>platform_client_config</code>) &amp; fail-closed DER pinning via explicit <code>aws-lc-rs</code></td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/ZainAlzh/barehttp/blob/main/src/lib.rs">src/lib.rs</a></td>
+              <td class="num">85</td>
+              <td class="num">85</td>
+              <td><code>#![forbid(unsafe_code)]</code> root, SHA-256 / CSPRNG helpers, <code>now_or_never</code> &amp; <code>catch_unwind</code></td>
+            </tr>
+            <tr>
+              <td><strong>Total</strong></td>
+              <td class="num"><strong>5,397</strong></td>
+              <td class="num"><strong>7,451</strong></td>
+              <td>Readable by one engineer in an afternoon; zero <code>unsafe</code> across all modules</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="prose">
+        <p>
+          One subtle ergonomics fix in <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/tls.rs#L36-L65"><code>src/tls.rs:36-65</code></a> prevents a classic <code>rustls 0.23</code> integration hazard: every <code>ClientConfig</code> calls <code>ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))</code> explicitly rather than calling <code>CryptoProvider::install_default()</code>. That makes <code>barehttp</code> completely immune to process-global provider initialization races when embedded inside binaries that also link another <code>rustls</code> consumer.
+        </p>
+      </div>
+    </section>
+
+    <!-- 02 TLS 1.3 POOL TRAP -->
+    <section class="band" id="tls-pool">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">02</span>
+          <h2 class="sec-title">Why naive pooling breaks TLS 1.3 and non-idempotent <code>POST</code>s</h2>
+        </div>
+        <span class="sec-sub">Age-only pools vs poll_peek vs RFC 8446 post-handshake records</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Almost every small HTTP/1.1 client gets keep-alive connection pooling subtly wrong in one of two opposite ways.
+        </p>
+        <p>
+          <strong>Failure Mode A: Age-only pooling kills non-idempotent <code>POST</code>s.</strong> If your pool only checks <code>idle_duration &lt; 60s</code>, a server restart or a 15-second upstream keep-alive timeout leaves a half-closed socket sitting inside your pool. Worse, under TLS a peer can piggyback a TLS <code>close_notify</code> alert inside the very last TCP segment of the prior response without immediately sending a TCP FIN. When the caller next issues a non-idempotent <code>POST</code> (for example, submitting an order or rotating a one-time refresh token), the client writes the request onto a dead socket, hits EOF reading the status line, and must refuse to retry because the server might already have processed the mutation (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L719-L737"><code>src/http.rs:719-737</code></a>). The request fails needlessly even though the connection was already dead before a single byte left the client.
+        </p>
+        <p>
+          <strong>Failure Mode B: Naive TCP <code>poll_peek</code> breaks TLS 1.3.</strong> The textbook fix for plain HTTP/1.1 is a non-blocking <code>poll_peek</code> on the idle socket: if it returns <code>Poll::Pending</code>, the socket is quiet and alive; if it returns <code>Ready(Ok(0))</code> (EOF) or <code>Ready(Ok(&gt;0))</code> (unexpected bytes), evict it. On plain HTTP/1.1 that works. On <strong>TLS 1.3 (RFC 8446)</strong> it silently destroys keep-alive reuse. Servers routinely send encrypted post-handshake <code>NewSessionTicket</code> records immediately after the handshake or <code>KeyUpdate</code> records while a connection sits idle. Those records sit in the kernel TCP receive buffer as readable ciphertext bytes. A naive <code>poll_peek</code> sees <code>Ready(Ok(1))</code>, concludes the connection is dirty, and evicts every healthy TLS 1.3 socket before its second request.
+        </p>
+      </div>
+    </section>
+
+    <!-- 03 3-STAGE STATE MACHINE -->
+    <section class="band" id="state-machine">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">03</span>
+          <h2 class="sec-title">The 3-stage <code>idle_and_open()</code> state machine</h2>
+        </div>
+        <span class="sec-sub">src/http.rs:461-525 · zero blocking, zero false evictions</span>
+      </div>
+
+      <div class="diagram-well">
+        <svg viewBox="0 0 820 344" role="img" aria-label="3-stage idle_and_open TLS 1.3 connection pool liveness state machine">
+          <defs>
+            <marker id="arr-s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--signal)"/>
+            </marker>
+            <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ochre)"/>
+            </marker>
+          </defs>
+
+          <rect class="svg-panel" x="8" y="8" width="804" height="328"/>
+          <text class="svg-title" x="22" y="29">IDLE_AND_OPEN(TLS STREAM) · NON-BLOCKING 3-STAGE LIVENESS PROBE</text>
+
+          <!-- Stage 1 -->
+          <rect class="svg-lapis" x="24" y="46" width="222" height="122"/>
+          <text class="svg-title" x="36" y="64">STAGE 1 · RUSTLS BUFFER</text>
+          <text class="svg-head" x="36" y="82">conn.process_new_packets()</text>
+          <text class="svg-sub" x="36" y="102">Inspects bytes already read into</text>
+          <text class="svg-sub" x="36" y="117">rustls during the prior response.</text>
+          <text class="svg-mono" x="36" y="138">Catches piggybacked close_notify</text>
+          <text class="svg-mono" x="36" y="153">(no TCP FIN) or unread plaintext.</text>
+
+          <!-- Stage 1 -> Stage 2 -->
+          <line class="svg-sig" x1="246" y1="107" x2="292" y2="107" marker-end="url(#arr-s)"/>
+          <text class="svg-mono" x="269" y="99" text-anchor="middle">clean</text>
+
+          <!-- Stage 2 -->
+          <rect class="svg-node" x="294" y="46" width="218" height="122"/>
+          <text class="svg-title" x="306" y="64">STAGE 2 · TCP POLL_PEEK</text>
+          <text class="svg-head" x="306" y="82">tcp.poll_peek(Waker::noop)</text>
+          <text class="svg-sub" x="306" y="102">1-byte non-blocking kernel peek.</text>
+          <text class="svg-mono" x="306" y="122">Pending      -&gt; quiet &amp; open</text>
+          <text class="svg-mono" x="306" y="138">Ready(Ok(0)) -&gt; TCP FIN / EOF</text>
+          <text class="svg-mono" x="306" y="154">Ready(Ok(1)) -&gt; ciphertext waiting</text>
+
+          <!-- Stage 2 -> Stage 3 -->
+          <line class="svg-sig" x1="512" y1="107" x2="562" y2="107" marker-end="url(#arr-s)"/>
+          <text class="svg-mono" x="537" y="99" text-anchor="middle">Ok(&gt;0)</text>
+
+          <!-- Stage 3 -->
+          <rect class="svg-lapis" x="564" y="46" width="232" height="122"/>
+          <text class="svg-title" x="576" y="64">STAGE 3 · BOUNDED DRAIN LOOP</text>
+          <text class="svg-head" x="576" y="82">tcp.try_read(&amp;mut raw[4096])</text>
+          <text class="svg-sub" x="576" y="102">Cap: total &lt; 16 KiB (DoS guard)</text>
+          <text class="svg-mono" x="576" y="122">Feed conn.read_tls(&amp;mut slice)</text>
+          <text class="svg-mono" x="576" y="138">Absorbs NewSessionTicket /</text>
+          <text class="svg-mono" x="576" y="153">KeyUpdate until WouldBlock</text>
+
+          <!-- Outcomes Row -->
+          <!-- EVICT box (left) -->
+          <rect class="svg-evict" x="24" y="236" width="388" height="84"/>
+          <text class="svg-title" x="38" y="256">RETURN FALSE -&gt; EVICT BEFORE WRITING REQUEST</text>
+          <text class="svg-sub" x="38" y="275">peer_has_closed() · plaintext_bytes_to_read() &gt; 0</text>
+          <text class="svg-sub" x="38" y="291">TLS alert / error · TCP EOF (0) · drain &gt;= 16 KiB</text>
+          <text class="svg-mono" x="38" y="309">Non-idempotent POST dials fresh &amp; sends once.</text>
+
+          <!-- KEEP box (right) -->
+          <rect class="svg-keep" x="432" y="236" width="364" height="84"/>
+          <text class="svg-title" x="446" y="256">RETURN TRUE -&gt; REUSE POOLED TLS 1.3 SOCKET</text>
+          <text class="svg-sub" x="446" y="275">Stage 2 Poll::Pending, or Stage 3 WouldBlock</text>
+          <text class="svg-sub" x="446" y="291">after digesting NewSessionTicket / KeyUpdate.</text>
+          <text class="svg-mono" x="446" y="309">0-RTT reuse for GET &amp; POST; 1 TCP accept total.</text>
+
+          <!-- Vertical connectors -->
+          <!-- Stage 1 -> Evict -->
+          <line class="svg-ochre" x1="104" y1="168" x2="104" y2="234" marker-end="url(#arr-o)"/>
+          <text class="svg-mono" x="112" y="196">closed / plaintext / err</text>
+
+          <!-- Stage 2 -> Evict -->
+          <line class="svg-ochre" x1="348" y1="168" x2="348" y2="234" marker-end="url(#arr-o)"/>
+          <text class="svg-mono" x="340" y="196" text-anchor="end">Ok(0) / Err</text>
+
+          <!-- Stage 2 -> Keep -->
+          <line class="svg-sig" x1="464" y1="168" x2="464" y2="234" marker-end="url(#arr-s)"/>
+          <text class="svg-mono" x="472" y="190">Pending</text>
+
+          <!-- Stage 3 -> Evict -->
+          <polyline class="svg-ochre" points="628,168 628,208 392,208 392,234" marker-end="url(#arr-o)"/>
+          <text class="svg-mono" x="620" y="199" text-anchor="end">close / data / &gt;= 16 KiB</text>
+
+          <!-- Stage 3 -> Keep -->
+          <line class="svg-sig" x1="712" y1="168" x2="712" y2="234" marker-end="url(#arr-s)"/>
+          <text class="svg-mono" x="720" y="199" text-anchor="start">WouldBlock</text>
+        </svg>
+        <div class="diagram-cap">
+          Figure 1. The 3-stage <code>idle_and_open()</code> probe resolves both keep-alive failure modes in a few hundred nanoseconds without blocking the Tokio runtime: post-handshake TLS 1.3 records are digested inside a 16 KiB cap, while piggybacked <code>close_notify</code> alerts and unsolicited plaintext evict the socket immediately.
+        </div>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L461-L525">ZainAlzh/barehttp:src/http.rs:461-525</a>
+          <span class="code-lang">Rust · Ticket-Safe TLS 1.3 Liveness Probe</span>
+        </div>
+        <pre><code><span class="c-kw">fn</span> idle_and_open(stream: &amp;<span class="c-kw">mut</span> MaybeTlsStream) -&gt; <span class="c-kw">bool</span> {
+    <span class="c-kw">const</span> MAX_POST_HANDSHAKE_DRAIN: usize = <span class="c-lit">16 * 1024</span>;
+    <span class="c-kw">match</span> stream {
+        MaybeTlsStream::Plain(tcp) =&gt; {
+            <span class="c-kw">let mut</span> byte = [<span class="c-lit">0u8</span>; <span class="c-lit">1</span>];
+            <span class="c-kw">let mut</span> buf = tokio::io::ReadBuf::new(&amp;<span class="c-kw">mut</span> byte);
+            <span class="c-kw">let mut</span> cx = std::task::Context::from_waker(std::task::Waker::noop());
+            tcp.poll_peek(&amp;<span class="c-kw">mut</span> cx, &amp;<span class="c-kw">mut</span> buf).is_pending()
+        }
+        MaybeTlsStream::Tls(tls) =&gt; {
+            <span class="c-kw">let</span> (tcp, conn) = tls.get_mut();
+            <span class="c-cm">// Stage 1: catch piggybacked close_notify or unsolicited plaintext already buffered.</span>
+            <span class="c-kw">match</span> conn.process_new_packets() {
+                Ok(state) =&gt; {
+                    <span class="c-kw">if</span> state.peer_has_closed() || state.plaintext_bytes_to_read() &gt; <span class="c-lit">0</span> {
+                        <span class="c-kw">return false</span>;
+                    }
+                }
+                Err(_) =&gt; <span class="c-kw">return false</span>,
+            }
+            <span class="c-cm">// Stage 2: fast non-blocking peek.</span>
+            <span class="c-kw">let mut</span> byte = [<span class="c-lit">0u8</span>; <span class="c-lit">1</span>];
+            <span class="c-kw">let mut</span> buf = tokio::io::ReadBuf::new(&amp;<span class="c-kw">mut</span> byte);
+            <span class="c-kw">let mut</span> cx = std::task::Context::from_waker(std::task::Waker::noop());
+            <span class="c-kw">match</span> tcp.poll_peek(&amp;<span class="c-kw">mut</span> cx, &amp;<span class="c-kw">mut</span> buf) {
+                std::task::Poll::Pending =&gt; <span class="c-kw">true</span>,
+                std::task::Poll::Ready(Ok(<span class="c-lit">0</span>)) | std::task::Poll::Ready(Err(_)) =&gt; <span class="c-kw">false</span>,
+                std::task::Poll::Ready(Ok(_)) =&gt; {
+                    <span class="c-cm">// Stage 3: bounded drain into rustls to digest NewSessionTicket / KeyUpdate.</span>
+                    <span class="c-kw">let mut</span> raw = [<span class="c-lit">0u8</span>; <span class="c-lit">4096</span>];
+                    <span class="c-kw">let mut</span> total = <span class="c-lit">0usize</span>;
+                    <span class="c-kw">loop</span> {
+                        <span class="c-kw">if</span> total &gt;= MAX_POST_HANDSHAKE_DRAIN { <span class="c-kw">return false</span>; }
+                        <span class="c-kw">match</span> tcp.try_read(&amp;<span class="c-kw">mut</span> raw) {
+                            Ok(<span class="c-lit">0</span>) =&gt; <span class="c-kw">return false</span>,
+                            Ok(n) =&gt; {
+                                total += n;
+                                <span class="c-kw">let mut</span> slice = &amp;raw[..n];
+                                <span class="c-kw">while</span> !slice.is_empty() {
+                                    <span class="c-kw">match</span> conn.read_tls(&amp;<span class="c-kw">mut</span> slice) {
+                                        Ok(<span class="c-lit">0</span>) | Err(_) =&gt; <span class="c-kw">return false</span>,
+                                        Ok(_) =&gt; {}
+                                    }
+                                    <span class="c-kw">match</span> conn.process_new_packets() {
+                                        Ok(state) =&gt; {
+                                            <span class="c-kw">if</span> state.peer_has_closed()
+                                                || state.plaintext_bytes_to_read() &gt; <span class="c-lit">0</span>
+                                            {
+                                                <span class="c-kw">return false</span>;
+                                            }
+                                        }
+                                        Err(_) =&gt; <span class="c-kw">return false</span>,
+                                    }
+                                }
+                            }
+                            Err(e) <span class="c-kw">if</span> e.kind() == io::ErrorKind::WouldBlock =&gt; <span class="c-kw">return true</span>,
+                            Err(_) =&gt; <span class="c-kw">return false</span>,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}</code></pre>
+      </div>
+
+      <div class="prose">
+        <p>
+          Two integration tests pin both sides of this invariant permanently: <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L2874-L2899"><code>a_post_after_the_server_closed_the_idle_pooled_connection_goes_on_a_fresh_one</code></a> verifies across both plain TCP and TLS that a <code>POST</code> after a server idle close dials a fresh connection and arrives on the server exactly once, while <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L3084-L3155"><code>tls13_post_handshake_key_update_keeps_pooled_connection_alive</code></a> forces an explicit server-side TLS 1.3 <code>refresh_traffic_keys()</code> while the connection is idle and asserts <code>accepts == 1</code> across a subsequent <code>POST</code>. And if a race ever still closes the socket in the microsecond between <code>idle_and_open()</code> and <code>write_all()</code>, <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/http.rs#L719-L737"><code>src/http.rs:719-737</code></a> falls back to a fresh dial <em>only</em> when <code>request.method.is_idempotent()</code> is true.
+        </p>
+      </div>
+    </section>
+
+    <!-- 04 FIVE ZERO-UNSAFE DEFLATE OPTIMIZATIONS -->
+    <section class="band" id="deflate">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">04</span>
+          <h2 class="sec-title">Five zero-<code>unsafe</code> optimizations for 630 MiB/s DEFLATE</h2>
+        </div>
+        <span class="sec-sub">Verified against gzip_reference.rs across &gt;5,000 damaged copies</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Dropping <code>flate2</code> / <code>miniz_oxide</code> meant writing our own RFC 1951 (DEFLATE) and RFC 1952 (gzip) decompressor in safe Rust. A naive bit-by-bit decoder is trivial to write and painfully slow (under 60 MiB/s). Rather than trusting optimizations by eye, we kept the dead-simple 525-line textbook implementation in <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip_reference.rs"><code>src/gzip_reference.rs</code></a> as a <code>#[cfg(test)]</code> differential oracle and required the fast decoder in <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs"><code>src/gzip.rs</code></a> to match it byte-for-byte and error-variant-for-error-variant across <strong>more than 5,000 truncated, single-bit-flipped, and cap-clipped copies</strong> (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L1058-L1098"><code>src/gzip.rs:1058-1098</code></a>). Five focused changes took dynamic-Huffman inflation to <strong>630.1 MiB/s</strong> and stored gzip + CRC-32 to <strong>2,798.5 MiB/s</strong> with zero <code>unsafe</code>:
+        </p>
+
+        <h3>1. Bounded untrusted <code>ISIZE</code> reservation (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L38-L58"><code>src/gzip.rs:38-58</code></a>)</h3>
+        <p>
+          The 4-byte gzip <code>ISIZE</code> trailer is attacker-controlled. Pre-allocating <code>Vec::with_capacity(claimed)</code> turns an 18-byte payload with <code>ISIZE = 0xFFFFFFFF</code> into an instant OOM abort. We validate magic bytes (<code>0x1F 0x8B</code>) and method (<code>8</code>) first, then clamp initial capacity to <code>claimed.min(max_output).min(input.len().saturating_mul(8)).min(1 MiB)</code>. Valid responses avoid early reallocations while adversarial payloads cannot amplify heap usage before inflation even begins.
+        </p>
+
+        <h3>2. 9-bit direct-indexed canonical Huffman LUT (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L270-L377"><code>src/gzip.rs:270-377</code></a>)</h3>
+        <p>
+          Canonical Huffman decoding in a bit-by-bit loop has a data-dependent branch on every single bit. Instead, <code>HuffmanTable::from_lengths</code> validates Kraft's inequality against over-subscribed trees and populates a 512-entry table <code>fast: [u16; 512]</code> packing <code>(symbol &lt;&lt; 4) | bit_len</code> for every code &le; 9 bits, replicating bit-reversed prefixes at stride <code>1 &lt;&lt; len</code>. On the hot path, <code>decode()</code> peeks 9 bits once, indexes <code>fast[peek]</code>, consumes <code>fast &amp; 0x0F</code> bits, and returns <code>fast &gt;&gt; 4</code> in one lookup, falling back to the canonical loop only for rare 10-to-15-bit codes.
+        </p>
+
+        <h3>3. Process-wide <code>OnceLock</code> fixed-Huffman tables (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L388-L401"><code>src/gzip.rs:388-401</code></a>)</h3>
+        <p>
+          Small compressed API payloads frequently use RFC 1951 &sect;3.2.6 fixed-Huffman blocks (<code>BTYPE = 1</code>). Rebuilding the 288-symbol literal/length table and 32-symbol distance table per response wastes microseconds on every small JSON reply. Caching both tables in a static <code>OnceLock&lt;(HuffmanTable, HuffmanTable)&gt;</code> makes fixed-block setup a single pointer load.
+        </p>
+
+        <h3>4. <code>O(log(len / dist))</code> period-doubling overlapping LZ77 (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L534-L549"><code>src/gzip.rs:534-549</code></a>)</h3>
+        <p>
+          When an LZ77 back-reference has <code>dist &lt; length</code>, the match overlaps itself and repeats its last <code>dist</code> bytes periodically. A byte-by-byte loop stalls on store-to-load forwarding. Safe Rust handles all three regimes cleanly: non-overlapping matches (<code>dist &gt;= length</code>) call <code>out.extend_from_within(start..start + length)</code>; RLE runs (<code>dist == 1</code>) call <code>out.resize(out.len() + length, byte)</code> (compiling to <code>memset</code>); and overlapping periods (<code>1 &lt; dist &lt; length</code>) copy whole already-written periods from <code>start</code>, doubling the copied slice length each iteration in <code>O(log(length / dist))</code> <code>memcpy</code> calls.
+        </p>
+
+        <h3>5. Compile-time Slice-by-8 IEEE 802.3 CRC-32 (<a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L566-L616"><code>src/gzip.rs:566-616</code></a>)</h3>
+        <p>
+          Once Huffman inflation exceeds 500 MiB/s, byte-at-a-time CRC-32 becomes the bottleneck because every byte depends serially on the prior CRC value. Using Rust 2024's <code>const</code> evaluation, we generate an 8x256 lookup table at compile time (<code>CRC_TABLES[k][i]</code> stores byte <code>i</code>'s CRC followed by <code>k</code> zero bytes) and feed 8 bytes per loop iteration via Rust 1.88's safe <code>bytes.as_chunks::&lt;8&gt;()</code>. Eight independent table reads execute in parallel across L1 cache ports with zero bounds checks inside the inner loop and zero <code>unsafe</code> pointer casts:
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/ZainAlzh/barehttp/blob/main/src/gzip.rs#L534-L616">ZainAlzh/barehttp:src/gzip.rs:534-549 &amp; :598-616</a>
+          <span class="code-lang">Rust · Period-Doubling LZ77 + Slice-by-8 CRC-32</span>
+        </div>
+        <pre><code><span class="c-cm">// Period-doubling LZ77 copy (src/gzip.rs:534-549)</span>
+<span class="c-kw">let</span> start = out.len() - dist;
+<span class="c-kw">if</span> dist &gt;= length {
+    out.extend_from_within(start..start + length);
+} <span class="c-kw">else if</span> dist == <span class="c-lit">1</span> {
+    <span class="c-kw">let</span> byte = out[start];
+    out.resize(out.len() + length, byte);
+} <span class="c-kw">else</span> {
+    <span class="c-kw">let</span> end = out.len() + length;
+    <span class="c-kw">while</span> out.len() &lt; end {
+        <span class="c-kw">let</span> run = (out.len() - start).min(end - out.len());
+        out.extend_from_within(start..start + run);
+    }
+}
+
+<span class="c-cm">// Slice-by-8 IEEE 802.3 CRC-32 using safe as_chunks::&lt;8&gt;() (src/gzip.rs:598-616)</span>
+<span class="c-kw">pub fn</span> crc32(bytes: &amp;[u8]) -&gt; u32 {
+    <span class="c-kw">let</span> t = &amp;CRC_TABLES;
+    <span class="c-kw">let mut</span> crc = <span class="c-lit">0xFFFF_FFFFu32</span>;
+    <span class="c-kw">let</span> (words, rest) = bytes.as_chunks::&lt;<span class="c-lit">8</span>&gt;();
+    <span class="c-kw">for</span> w <span class="c-kw">in</span> words {
+        <span class="c-kw">let</span> lo = crc ^ u32::from_le_bytes([w[<span class="c-lit">0</span>], w[<span class="c-lit">1</span>], w[<span class="c-lit">2</span>], w[<span class="c-lit">3</span>]]);
+        <span class="c-kw">let</span> hi = u32::from_le_bytes([w[<span class="c-lit">4</span>], w[<span class="c-lit">5</span>], w[<span class="c-lit">6</span>], w[<span class="c-lit">7</span>]]);
+        crc = t[<span class="c-lit">7</span>][(lo &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">6</span>][((lo &gt;&gt; <span class="c-lit">8</span>) &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">5</span>][((lo &gt;&gt; <span class="c-lit">16</span>) &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">4</span>][(lo &gt;&gt; <span class="c-lit">24</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">3</span>][(hi &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">2</span>][((hi &gt;&gt; <span class="c-lit">8</span>) &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">1</span>][((hi &gt;&gt; <span class="c-lit">16</span>) &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize]
+            ^ t[<span class="c-lit">0</span>][(hi &gt;&gt; <span class="c-lit">24</span>) <span class="c-kw">as</span> usize];
+    }
+    <span class="c-kw">for</span> &amp;b <span class="c-kw">in</span> rest {
+        crc = t[<span class="c-lit">0</span>][((crc ^ u32::from(b)) &amp; <span class="c-lit">0xFF</span>) <span class="c-kw">as</span> usize] ^ (crc &gt;&gt; <span class="c-lit">8</span>);
+    }
+    !crc
+}</code></pre>
+      </div>
+    </section>
+
+    <!-- 05 PROTOCOL & WS HARDENING -->
+    <section class="band" id="hardening">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">05</span>
+          <h2 class="sec-title">Protocol &amp; WebSocket hardening</h2>
+        </div>
+        <span class="sec-sub">Nagle traps, RFC 9112 smuggling, gzip bombs, and UTF-8 Close frames</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Writing a custom HTTP/1.1 + WebSocket transport only pays off if you enforce the ugly edge cases that mature libraries learned the hard way. Every defensive rule in <code>barehttp</code> has a dedicated regression test:
+        </p>
+      </div>
+
+      <div class="hard-grid">
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">TCP_NODELAY + &le;64 KiB Write Coalescing</span>
+            <span class="hard-tag">http.rs:800, 1741</span>
+          </div>
+          <p>
+            Every dialed TCP socket enables <code>set_nodelay(true)</code> to avoid 40 ms Linux delayed-ACK stalls. For requests with bodies &le; <code>64 KiB</code>, <code>write_request()</code> coalesces the wire headers and body into one buffer so <code>TCP_NODELAY</code> sends a single segment instead of splitting headers and JSON body across two syscalls.
+          </p>
+        </div>
+
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">8 MiB Plain Reserve + Dual Gzip-Bomb Caps</span>
+            <span class="hard-tag">http.rs:1384</span>
+          </div>
+          <p>
+            A malicious server claiming <code>Content-Length: 134217728</code> on a 0-byte reply cannot pre-allocate 128 MiB: <code>plain_reserve()</code> caps upfront allocation at <code>PLAIN_RESERVE_MAX = 8 MiB</code>. Compressed responses enforce <code>max_body_bytes</code> on <em>both</em> raw compressed wire bytes and inflated output (<code>Error::is_over_limit()</code>).
+          </p>
+        </div>
+
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">RFC 9112 Request/Response Smuggling Guards</span>
+            <span class="hard-tag">http.rs:3018-3082</span>
+          </div>
+          <p>
+            Rejects whitespace before header colons (<code>Content-Length : 2</code>), rejects conflicting <code>Content-Length</code> headers, requires <code>chunked</code> to be the final <code>Transfer-Encoding</code>, disables keep-alive pooling whenever both <code>Transfer-Encoding</code> and <code>Content-Length</code> appear, and refuses to inflate non-final gzip (<code>Content-Encoding: gzip, br</code>).
+          </p>
+        </div>
+
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">Cross-Origin Redirect Credential Stripping</span>
+            <span class="hard-tag">http.rs:2960-3016</span>
+          </div>
+          <p>
+            Following a redirect across scheme, host, or port automatically strips <code>Authorization</code>, <code>Proxy-Authorization</code>, <code>Cookie</code>, any header marked <code>HeaderValue::set_sensitive(true)</code>, and any explicit caller-supplied <code>Host</code> header (rewriting <code>Host</code> to the destination authority).
+          </p>
+        </div>
+
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">WsReader 64 KiB Idle Shrink</span>
+            <span class="hard-tag">ws.rs:24, 755-767</span>
+          </div>
+          <p>
+            Long-lived WebSocket streams use a cursor buffer (<code>pos</code> offset into <code>Vec&lt;u8&gt;</code>) to avoid O(n) front-drains. After a rare multi-megabyte burst finishes draining (<code>pos &gt;= buf.len()</code>), if <code>buf.capacity() &gt; 64 KiB</code> (<code>MAX_IDLE_READ_BUF_CAP</code>), the reader releases the oversized heap allocation back to the allocator so resident RSS stays flat.
+          </p>
+        </div>
+
+        <div class="hard-card">
+          <div class="hard-head">
+            <span class="hard-name">RFC 6455 Close Codes &amp; UTF-8 Boundary Cut</span>
+            <span class="hard-tag">ws.rs:604-605, 883</span>
+          </div>
+          <p>
+            Validates wire Close codes against RFC 6455 &sect;7.4.1 (rejecting reserved codes like <code>1005</code>/<code>1006</code>), replies <code>426 Upgrade Required</code> on unsupported <code>Sec-WebSocket-Version</code>, and truncates outbound Close reasons past the 123-byte control-frame limit using <code>is_char_boundary()</code> so multi-byte UTF-8 sequences are never sliced mid-codepoint.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 BENCHMARKS & SCOPE -->
+    <section class="band" id="benchmarks">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">06</span>
+          <h2 class="sec-title">Verified loopback benchmarks &amp; honest scope limits</h2>
+        </div>
+        <span class="sec-sub">examples/bench.rs · Linux x86_64 · Rust 1.98</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Running <code>cargo run --release --example bench</code> (<a href="https://github.com/ZainAlzh/barehttp/blob/main/examples/bench.rs"><code>examples/bench.rs</code></a>) on Linux x86_64 with Rust 1.98 measures end-to-end single-connection loopback throughput and pure-Rust decompression speed with zero external fixtures:
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Workload (<code>cargo run --release --example bench</code>)</th>
+              <th class="num">Throughput</th>
+              <th class="num">Per-Op Latency</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>HTTP/1.1 keep-alive</strong> (5,000 sequential requests, 1 connection)</td>
+              <td class="num"><strong>94,926 req/s</strong></td>
+              <td class="num">10.5 us/req</td>
+            </tr>
+            <tr>
+              <td><strong>RFC 6455 WebSocket</strong> (10,000 round-trips, 256 B binary frames)</td>
+              <td class="num"><strong>98,367 rtt/s</strong></td>
+              <td class="num">10.2 us/rtt</td>
+            </tr>
+            <tr>
+              <td><strong>Pure-Rust DEFLATE</strong> (dynamic-Huffman, 122.5 MiB output)</td>
+              <td class="num"><strong>630.1 MiB/s</strong></td>
+              <td class="num">0 unsafe</td>
+            </tr>
+            <tr>
+              <td><strong>Pure-Rust gzip stored + Slice-by-8 CRC-32</strong> (200.0 MiB output)</td>
+              <td class="num"><strong>2,798.5 MiB/s</strong></td>
+              <td class="num">0 unsafe</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note-box lapis">
+        <div class="note-title">Honest non-goals &amp; tradeoffs</div>
+        <p>
+          <strong>HTTP/1.1 only.</strong> There is no HTTP/2 HPACK/stream multiplexing and no QUIC/HTTP/3 state machine. That single scope cut is what keeps the entire transport under 5.4k lines and completely auditable in one sitting. If you need hundreds of multiplexed RPC streams over one high-RTT WAN link, use <code>hyper</code> + <code>h2</code>.
+        </p>
+        <p>
+          <strong>Buffered gzip on <code>Response::chunk()</code>.</strong> Plain-body responses (including Server-Sent Events streams) stream straight off the socket chunk by chunk, whereas <code>Content-Encoding: gzip</code> responses are bounded-read and inflated up to <code>max_body_bytes</code> before yielding chunks.
+        </p>
+        <p>
+          <strong>Core RFC 6455 WebSockets without <code>permessage-deflate</code>.</strong> Frame masking, fragmentation, interleaved ping/pong/close control frames, and graceful close handshakes are complete; compressed WebSocket frame extensions are intentionally omitted.
+        </p>
+      </div>
+    </section>
+
+    <!-- FURTHER READING -->
+    <section class="band" id="more">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">&rarr;</span>
+          <h2 class="sec-title">More engineering notes</h2>
+        </div>
+        <span class="sec-sub"><a class="inline-link" href="../index.html">Back to zainalzh.github.io</a></span>
+      </div>
+
+      <div class="more-grid">
+        <a class="essay-card" href="gb10-roce-arm64-barriers.html">
+          <div class="essay-k">Systems Note 01 · ARM64 / RoCEv2 / CUDA sm_121a</div>
+          <div class="essay-t">ARM64 Outer-Shareable Barriers (dmb oshld), Lockless ConnectX-7 Thread Domains, and Single-Sysfence AllReduce on 4x GB10</div>
+          <div class="essay-d">Outer-shareable NIC DMA visibility on Grace ARM64, lockless ibv_td thread domains in roce_mesh_t, three ASan/UBSan RDMA bug hunts, and PTX Ch. 8 Base Causality.</div>
+        </a>
+        <a class="essay-card" href="forward-only-market-eval.html">
+          <div class="essay-k">Systems Note 03 · Markets / Proper Scoring</div>
+          <div class="essay-t">Forward-Only Market Evaluation Without Lying to Yourself: 240-Second Commit Gates, flock Hash Ledgers, and Student-t CRPS</div>
+          <div class="essay-d">Eliminating backtest leakage across 58 continuous Hyperliquid perpetuals with hard commit gates, immutable SQLite WAL bars, and a 23.1x NY clock variance swing.</div>
+        </a>
+      </div>
+
+      <footer class="site-foot">
+        <span>Zain · Columbus, OH</span>
+        <span>Static HTML + OFL Cohorra Grotesk. No analytics, no cookies, no third-party requests.</span>
+      </footer>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var buttons = document.querySelectorAll('[data-set-theme]');
+  function applyTheme(theme) {
+    root.dataset.theme = theme;
+    buttons.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.setTheme === theme ? 'true' : 'false');
+    });
+    try { localStorage.setItem('zain-theme', theme); } catch (e) {}
+  }
+  applyTheme(root.dataset.theme === 'paper' ? 'paper' : 'night');
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { applyTheme(b.dataset.setTheme); });
+  });
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('.rail-nav a'));
+  if ('IntersectionObserver' in window && navLinks.length) {
+    var byId = {};
+    navLinks.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && byId[entry.target.id]) {
+          navLinks.forEach(function (a) { a.classList.remove('active'); });
+          byId[entry.target.id].classList.add('active');
+        }
+      });
+    }, { rootMargin: '-18% 0px -65% 0px' });
+    Object.keys(byId).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1766 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="ARM64 outer-shareable DMA barriers (dmb osh / dmb oshld), lockless ConnectX-7 thread domains in roce_mesh_t, ASan/UBSan RDMA bug hunts, and single-sysfence decode AllReduce on 4x NVIDIA GB10.">
+<meta property="og:title" content="ARM64 Outer-Shareable Barriers, Lockless ConnectX-7 Thread Domains, and Single-Sysfence AllReduce on 4x GB10">
+<meta property="og:description" content="How outer-shareable ARM64 fences, lockless ibv_td thread domains, and PTX ISA Ch. 8 Base Causality cut decode synchronization overhead on 4x switchless GB10 without losing 0-ULP determinism.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://zainalzh.github.io/writing/gb10-roce-arm64-barriers.html">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:site" content="@zain_alzh">
+<meta name="twitter:title" content="ARM64 Outer-Shareable Barriers &amp; Single-Sysfence AllReduce on 4x GB10">
+<meta name="twitter:description" content="Outer-shareable dmb oshld, lockless ConnectX-7 ibv_td, three RDMA bugs caught under ASan/UBSan, PTX Base Causality, and six honest hardware kill-gates.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23172557'/%3E%3Cg fill='%23f4f5f7'%3E%3Ccircle cx='21.5' cy='6.47' r='2.9'/%3E%3Ccircle cx='15.18' cy='5.03' r='2.45'/%3E%3Ccircle cx='9.14' cy='7.4' r='2.37'/%3E%3Ccircle cx='5.49' cy='12.76' r='2.28'/%3E%3Ccircle cx='5.49' cy='19.24' r='2.2'/%3E%3Ccircle cx='9.14' cy='24.6' r='2.12'/%3E%3Ccircle cx='15.18' cy='26.97' r='2.03'/%3E%3Ccircle cx='21.5' cy='25.53' r='1.95'/%3E%3C/g%3E%3C/svg%3E">
+<title>ARM64 Outer-Shareable Barriers, Lockless ConnectX-7 Thread Domains, and Single-Sysfence AllReduce on 4x GB10 · Zain</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('zain-theme');
+    var theme = saved === 'paper' || saved === 'night'
+      ? saved
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'paper' : 'night');
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {
+    document.documentElement.dataset.theme = 'night';
+  }
+})();
+</script>
+<style>
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-Regular-v1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-Medium-v1.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('../fonts/CohorraGrotesk-SemiBold-v1.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --ground: #08090b;
+  --surface: #111318;
+  --code-bg: #0c0e13;
+  --ink: #f4f5f7;
+  --soft: #b4b7c0;
+  --quiet: #8a8e9a;
+  --line: #24262d;
+  --lapis: #172557;
+  --lapis-tint: #0f1637;
+  --lapis-line: #33427f;
+  --lapis-quiet: #a9b3d9;
+  --signal: #8fb2ff;
+  --ochre: #e2a24b;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, 'Liberation Serif', serif;
+  --sans: 'Cohorra Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --ground: #f3f1ec;
+  --surface: #eae6dd;
+  --code-bg: #e5e0d5;
+  --ink: #12162a;
+  --soft: #3b4059;
+  --quiet: #5c6178;
+  --line: #cfcbc1;
+  --lapis: #172557;
+  --lapis-tint: #e3e7f5;
+  --lapis-line: #b9c2e2;
+  --lapis-quiet: #4a5380;
+  --signal: #1f4fb0;
+  --ochre: #9a5d10;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  background: var(--ground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.66;
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a { color: inherit; text-decoration: none; }
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.wordmark {
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.wordmark-role {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+  letter-spacing: 0.04em;
+}
+
+.sheet-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: var(--quiet);
+}
+
+.sheet-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  min-height: 32px;
+  font: inherit;
+  color: var(--quiet);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.sheet-btn:hover { color: var(--ink); }
+.sheet-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.sheet-sep { color: var(--line); user-select: none; }
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px 80px;
+}
+
+.rail { display: none; }
+.main { min-width: 0; }
+
+@media (min-width: 960px) {
+  .topbar { display: none; }
+  .page {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 56px;
+    padding: 56px 40px 104px;
+    align-items: start;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 56px;
+    padding-right: 24px;
+    border-right: 1px solid var(--line);
+    min-height: calc(100vh - 112px);
+  }
+  .rail-head {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail-head .wordmark {
+    display: block;
+    font-size: 1.65rem;
+    margin-bottom: 8px;
+  }
+  .rail-back {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--signal);
+  }
+  .rail-back:hover { text-decoration: underline; }
+  .rail-nav {
+    list-style: none;
+    margin: 20px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail-nav a {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    padding: 6px 0 6px 10px;
+    margin-left: -12px;
+    font-size: 0.84rem;
+    line-height: 1.35;
+    color: var(--quiet);
+    border-left: 2px solid transparent;
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+  .rail-nav a:hover { color: var(--ink); }
+  .rail-nav a.active {
+    color: var(--ink);
+    font-weight: 500;
+    border-left-color: var(--ochre);
+  }
+  .rail-nav .num {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--ochre);
+    width: 18px;
+    flex-shrink: 0;
+  }
+  .rail-foot {
+    margin-top: auto;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rail-links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--quiet);
+  }
+  .rail-links a:hover { color: var(--signal); }
+  .rail-links .rail-sec {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ochre);
+    font-size: 0.66rem;
+    margin-top: 4px;
+  }
+}
+
+.article-head {
+  padding: 36px 0 40px;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 960px) {
+  .article-head { padding: 4px 0 44px; }
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ochre);
+  display: inline-block;
+}
+
+.article-head h1 {
+  font-family: var(--serif);
+  font-size: clamp(1.95rem, 4.1vw, 2.95rem);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.022em;
+  max-width: 24ch;
+  margin: 0 0 20px;
+  color: var(--ink);
+}
+
+.article-head h1 code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 0.86em;
+}
+
+.sec-title code {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-transform: none;
+  font-size: 0.94em;
+}
+
+.article-lede {
+  font-size: 1.03rem;
+  line-height: 1.68;
+  color: var(--soft);
+  max-width: 66ch;
+  margin: 0 0 24px;
+}
+
+.meta-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+
+@media (min-width: 720px) {
+  .meta-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.meta-cell {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.meta-k {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  margin-bottom: 4px;
+}
+
+.meta-v {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.head-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-family: var(--mono);
+  font-size: 0.79rem;
+}
+
+.inline-link {
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.inline-link:hover {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+
+section.band {
+  padding: 44px 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 28px;
+}
+
+section.band:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 24px;
+}
+
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+  flex-wrap: wrap;
+}
+
+.sec-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sec-num {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ochre);
+  letter-spacing: 0.08em;
+}
+
+.sec-title {
+  font-family: var(--sans);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0;
+}
+
+.sec-sub {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--quiet);
+}
+
+.prose p {
+  margin: 0 0 18px;
+  max-width: 68ch;
+  color: var(--soft);
+  font-size: 0.99rem;
+  line-height: 1.74;
+}
+
+.prose p:last-child { margin-bottom: 0; }
+
+.prose h3 {
+  font-family: var(--sans);
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 28px 0 10px;
+  letter-spacing: -0.01em;
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  max-width: 68ch;
+  color: var(--soft);
+  font-size: 0.96rem;
+  line-height: 1.7;
+}
+
+.prose li { margin-bottom: 8px; }
+.prose li:last-child { margin-bottom: 0; }
+
+.prose strong { color: var(--ink); font-weight: 600; }
+
+.prose a {
+  color: var(--signal);
+  border-bottom: 1px solid var(--lapis-line);
+}
+
+.prose a:hover { border-bottom-color: var(--signal); }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+}
+
+.diagram-well {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+  margin: 24px 0;
+}
+
+.diagram-well svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.diagram-cap {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--quiet);
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.code-fig {
+  margin: 22px 0;
+  border: 1px solid var(--line);
+  background: var(--code-bg);
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.73rem;
+}
+
+.code-bar a {
+  color: var(--signal);
+  border-bottom: 0;
+}
+
+.code-bar a:hover { text-decoration: underline; }
+.code-lang { color: var(--quiet); text-transform: uppercase; letter-spacing: 0.08em; }
+
+.code-fig pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.56;
+  color: var(--ink);
+}
+
+.code-fig pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.c-kw { color: var(--signal); font-weight: 500; }
+.c-cm { color: var(--quiet); }
+.c-lit { color: var(--ochre); }
+.c-pp { color: var(--lapis-quiet); }
+
+.note-box {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--ochre);
+  padding: 18px 20px;
+  margin: 22px 0;
+}
+
+.note-box.lapis {
+  background: var(--lapis-tint);
+  border-top-color: var(--lapis-line);
+  border-right-color: var(--lapis-line);
+  border-bottom-color: var(--lapis-line);
+  border-left-color: var(--lapis);
+}
+
+.note-title {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+
+.note-box p {
+  margin: 0 0 10px;
+  font-size: 0.93rem;
+  line-height: 1.66;
+  color: var(--soft);
+  max-width: none;
+}
+
+.note-box p:last-child { margin-bottom: 0; }
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 22px 0;
+  border: 1px solid var(--line);
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+
+table.data-table th,
+table.data-table td {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.data-table tr:last-child td { border-bottom: 0; }
+
+table.data-table th {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  background: var(--surface);
+}
+
+table.data-table td { color: var(--soft); }
+table.data-table td.num,
+table.data-table th.num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+table.data-table td.mono {
+  font-family: var(--mono);
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+table.data-table td strong { color: var(--ink); }
+
+.proof-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  margin: 22px 0;
+}
+
+@media (min-width: 720px) {
+  .proof-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.proof-step {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 16px;
+  background: var(--ground);
+}
+
+.proof-tag {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ochre);
+  margin-bottom: 6px;
+}
+
+.proof-head {
+  font-family: var(--mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.proof-body {
+  font-size: 0.86rem;
+  line-height: 1.56;
+  color: var(--soft);
+}
+
+.kill-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin: 22px 0;
+}
+
+@media (min-width: 720px) {
+  .kill-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.kill-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 16px 18px;
+}
+
+.kill-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.kill-name {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.kill-verdict {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ochre);
+  white-space: nowrap;
+}
+
+.kill-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.58;
+  color: var(--soft);
+}
+
+.more-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+@media (min-width: 720px) {
+  .more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.essay-card {
+  display: block;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 18px 18px 16px;
+  transition: border-color 120ms ease;
+}
+
+.essay-card:hover { border-color: var(--signal); }
+
+.essay-k {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ochre);
+  margin-bottom: 6px;
+}
+
+.essay-t {
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.28;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.essay-d {
+  font-size: 0.85rem;
+  line-height: 1.52;
+  color: var(--soft);
+}
+
+footer.site-foot {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--quiet);
+}
+
+/* SVG classes */
+.svg-panel { fill: var(--ground); stroke: var(--line); stroke-width: 1; }
+.svg-lapis { fill: var(--lapis-tint); stroke: var(--lapis-line); stroke-width: 1; }
+.svg-node { fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.svg-title { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; fill: var(--ochre); }
+.svg-head { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: var(--ink); }
+.svg-sub { font-family: var(--sans); font-size: 10px; fill: var(--soft); }
+.svg-mono { font-family: var(--mono); font-size: 9.5px; fill: var(--quiet); }
+.svg-sig { stroke: var(--signal); stroke-width: 1.5; fill: none; }
+.svg-ochre { stroke: var(--ochre); stroke-width: 1.6; fill: none; }
+.svg-dash { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+.svg-fence { stroke: var(--ochre); stroke-width: 1.6; stroke-dasharray: 5 3; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-brand">
+    <a class="wordmark" href="../index.html">Zain</a>
+    <span class="wordmark-role">Writing · 01</span>
+  </div>
+  <div class="sheet-switch" role="group" aria-label="Color sheet">
+    <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+    <span class="sheet-sep">/</span>
+    <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+  </div>
+</header>
+
+<div class="page">
+  <aside class="rail" aria-label="Essay navigation">
+    <div class="rail-head">
+      <a class="wordmark" href="../index.html">Zain</a>
+      <a class="rail-back" href="../index.html">&larr; Back to index</a>
+    </div>
+
+    <ul class="rail-nav">
+      <li><a href="#baseline"><span class="num">01</span>Upstream Baseline</a></li>
+      <li><a href="#architecture"><span class="num">02</span>Coherence &amp; Ring</a></li>
+      <li><a href="#barriers"><span class="num">03</span>ARM64 Barriers</a></li>
+      <li><a href="#ibv-td"><span class="num">04</span>Lockless ibv_td</a></li>
+      <li><a href="#rdma-bugs"><span class="num">05</span>3 ASan/UBSan Bugs</a></li>
+      <li><a href="#sysfence"><span class="num">06</span>Single-Sysfence Proof</a></li>
+      <li><a href="#kill-gates"><span class="num">07</span>Dead Ends</a></li>
+      <li><a href="#receipts"><span class="num">08</span>Protocol 5 &amp; Credits</a></li>
+    </ul>
+
+    <div class="rail-foot">
+      <div class="sheet-switch" role="group" aria-label="Color sheet">
+        <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+        <span class="sheet-sep">/</span>
+        <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+      </div>
+      <div class="rail-links">
+        <span class="rail-sec">Repositories</span>
+        <a href="https://github.com/Cohorra/dgx-spark-networking">dgx-spark-networking &#8599;</a>
+        <a href="https://github.com/Cohorra/cohorra-ds41-fast">cohorra-ds41-fast &#8599;</a>
+        <span class="rail-sec">Other essays</span>
+        <a href="barehttp-tls13-deflate.html">02 · barehttp &amp; DEFLATE</a>
+        <a href="forward-only-market-eval.html">03 · Forward-only eval</a>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="article-head">
+      <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span>Systems Note 01 · ARM64 / RoCEv2 / CUDA sm_121a</div>
+      <h1>ARM64 Outer-Shareable Barriers (<code>dmb oshld</code>), Lockless ConnectX-7 Thread Domains, and Single-Sysfence AllReduce on 4x GB10</h1>
+      <p class="article-lede">
+        Four NVIDIA GB10 nodes wired into a switchless 200 Gb/s ConnectX-7 ring give you 512 GB of coherent unified LPDDR5X without a $40,000 Ethernet switch. They also hand you three weakly ordered memory domains at once: Grace ARM64 cores, ConnectX-7 PCIe DMA engines, and Blackwell SMs over NVLink-C2C. Every microsecond saved in that stack has to survive formal memory-model reasoning, ASan/UBSan fault injection, and bit-exact 0-ULP verification.
+      </p>
+
+      <div class="meta-strip">
+        <div class="meta-cell">
+          <div class="meta-k">Networking Delta</div>
+          <div class="meta-v">+1,333 / -223 LOC</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">SparkIndex 2.3</div>
+          <div class="meta-v">#1 · 91.0339</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">Numeric Contract</div>
+          <div class="meta-v">0-ULP · BINV=1 · TVD=0</div>
+        </div>
+        <div class="meta-cell">
+          <div class="meta-k">Decode Peak</div>
+          <div class="meta-v">151.6 / 202.2 / 316.2</div>
+        </div>
+      </div>
+
+      <div class="head-links">
+        <a class="inline-link" href="https://github.com/Cohorra/dgx-spark-networking">Cohorra/dgx-spark-networking &#8599;</a>
+        <a class="inline-link" href="https://github.com/Cohorra/cohorra-ds41-fast">Cohorra/cohorra-ds41-fast &#8599;</a>
+        <a class="inline-link" href="https://github.com/Enntity/sparkmodelbench/pull/236">SparkModelBench PR #236 &#8599;</a>
+      </div>
+    </header>
+
+    <!-- 01 UPSTREAM BASELINE -->
+    <section class="band" id="baseline">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">01</span>
+          <h2 class="sec-title">Start with the upstream baseline</h2>
+        </div>
+        <span class="sec-sub">v0.9.4 + spark-ds41f 0001-0010 vs Cohorra delta</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Honest systems writing separates what you inherited from what you built. On a 4-node switchless DGX Spark loop, the giant step function from NCCL to sub-20-microsecond decode AllReduce did not come from us. <strong>Christopher Owen's</strong> <a href="https://github.com/christopherowen/dgx-spark-networking"><code>christopherowen/dgx-spark-networking</code></a> (<code>v0.9.4</code>, itself descended from <a href="https://github.com/local-inference-lab/b12x"><code>local-inference-lab/b12x</code></a> RoCEnante) had already cut a 10 KiB 4-node BF16 AllReduce from <strong>90.6-92.4 us</strong> on single-channel NCCL ring down to <strong>16.9 us</strong> using a bidirectional host-relay oneshot collective.
+        </p>
+        <p>
+          Upstream's companion series in <a href="https://github.com/christopherowen/spark-ds41f"><code>christopherowen/spark-ds41f</code></a> (patches <code>0001</code> through <code>0010</code>) also pioneered lockless ConnectX-7 Thread Domains (<code>ibv_td</code>), <code>956 B</code> inline writes, and <code>CQ_EX</code>/<code>QP_EX</code> fast paths inside the oneshot proxy (patch <code>0004</code>), alongside sliced exchange mode and bounded relay idle waits. On the serving engine side, <strong><code>knapcio/ds41-fast</code></strong> (<code>v0.18.0</code> plus post-<code>v0.18.0</code> TP4 cherry-picks) contributed the framework-free C++17/CUDA <code>sm_121a</code> runtime, elastic VMM KV pool, 4-bit certified target LM head, and <code>0-ULP</code> / <code>BINV=1</code> verification harness.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>4-Node Switchless BF16 AllReduce (Upstream Baseline)</th>
+              <th class="num">NCCL Ring (1 Ch)</th>
+              <th class="num">Oneshot Host Relay</th>
+              <th class="num">Speedup</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">10 KiB / rank (decode hot path)</td>
+              <td class="num">90.6 - 92.4 us</td>
+              <td class="num"><strong>16.9 us</strong></td>
+              <td class="num">5.4x</td>
+            </tr>
+            <tr>
+              <td class="mono">60 KiB / rank</td>
+              <td class="num">111.5 - 114.2 us</td>
+              <td class="num"><strong>28.0 us</strong></td>
+              <td class="num">4.0x</td>
+            </tr>
+            <tr>
+              <td class="mono">480 KiB / rank</td>
+              <td class="num">168.9 - 174.1 us</td>
+              <td class="num"><strong>94.0 us</strong></td>
+              <td class="num">1.8x</td>
+            </tr>
+            <tr>
+              <td class="mono">2 MiB / rank</td>
+              <td class="num">359.5 - 362.1 us</td>
+              <td class="num"><strong>307.7 us</strong></td>
+              <td class="num">1.2x</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="prose">
+        <p>
+          When we stood up <code>Cohorra/cohorra-ds41-fast</code> on our 4x GB10 ring to run round-the-clock agent workloads and certify on SparkModelBench Protocol 5, the real engine did not run only tiny oneshot calls. It hammered <code>roce_mesh_t</code> (the general DirectMesh path carrying prefill all-gathers, reduce-scatters, vision broadcasts, and control messages up to tens of megabytes per rail), and it executed dozens of decode AllReduces per token across 40 layers.
+        </p>
+        <p>
+          Our <strong>+1,333 / -223 LOC</strong> delta across 14 files in <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/COHORRA_CHANGES.md"><code>Cohorra/dgx-spark-networking</code></a> extended lockless <code>ibv_td</code> / <code>CQ_EX</code> / <code>QP_EX</code> (<code>956 B</code> inline) into <code>roce_mesh_t</code> (our <code>0004b</code> change), closed every ARM64 outer-shareable barrier gap, fixed three subtle RDMA concurrency and queue-depth bugs caught under ASan/UBSan, and paired with single-sysfence decode AllReduce (<code>DS41_AR_FENCE1=1</code>) inside <a href="https://github.com/Cohorra/cohorra-ds41-fast"><code>Cohorra/cohorra-ds41-fast</code></a>.
+        </p>
+      </div>
+    </section>
+
+    <!-- 02 ARCHITECTURE SCHEMATIC -->
+    <section class="band" id="architecture">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">02</span>
+          <h2 class="sec-title">Memory domains, switchless ring, and leader chain</h2>
+        </div>
+        <span class="sec-sub">Three visibility domains on one coherent SoC</span>
+      </div>
+
+      <div class="diagram-well">
+        <svg viewBox="0 0 820 436" role="img" aria-label="GB10 ARM64 inner vs outer shareable DMA barrier boundary, 4-node switchless ConnectX-7 ring, and single-sysfence CTA leader chain">
+          <defs>
+            <marker id="arr-sig" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--signal)"/>
+            </marker>
+            <marker id="arr-och" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ochre)"/>
+            </marker>
+          </defs>
+
+          <!-- TOP LEFT: ARM64 Inner vs Outer Shareable Boundary -->
+          <rect class="svg-panel" x="10" y="10" width="456" height="214"/>
+          <text class="svg-title" x="22" y="29">A · GRACE ARM64 INNER VS OUTER-SHAREABLE DMA BOUNDARY</text>
+
+          <!-- Inner Shareable Box -->
+          <rect class="svg-node" x="20" y="42" width="176" height="170"/>
+          <text class="svg-head" x="30" y="61">Inner-Shareable (ISH)</text>
+          <text class="svg-mono" x="30" y="76">C11 acquire = ldar / ish</text>
+          <rect class="svg-panel" x="28" y="88" width="160" height="52"/>
+          <text class="svg-head" x="38" y="108">Grace Proxy &amp; Relay</text>
+          <text class="svg-sub" x="38" y="124">Polls seq_head / flag</text>
+          <rect class="svg-panel" x="28" y="150" width="160" height="50"/>
+          <text class="svg-head" x="38" y="170">CPU L1 / L2 Cache</text>
+          <text class="svg-sub" x="38" y="186">No PCIe DMA ordering</text>
+
+          <!-- Outer Shareable Fence Line -->
+          <line class="svg-fence" x1="237" y1="40" x2="237" y2="214"/>
+          <rect class="svg-lapis" x="205" y="96" width="64" height="42"/>
+          <text class="svg-head" x="237" y="114" text-anchor="middle">dmb osh</text>
+          <text class="svg-mono" x="237" y="129" text-anchor="middle">dmb oshld</text>
+
+          <!-- Outer Shareable Box -->
+          <rect class="svg-lapis" x="278" y="42" width="178" height="170"/>
+          <text class="svg-head" x="288" y="61">Outer-Shareable (OSH)</text>
+          <text class="svg-mono" x="288" y="76">System / PCIe / C2C domain</text>
+          <rect class="svg-panel" x="286" y="88" width="162" height="52"/>
+          <text class="svg-head" x="296" y="108">ConnectX-7 200G NIC</text>
+          <text class="svg-sub" x="296" y="124">Hop-1 RX / Hop-2 TX DMA</text>
+          <rect class="svg-panel" x="286" y="150" width="162" height="50"/>
+          <text class="svg-head" x="296" y="170">Unified RAM + GB10</text>
+          <text class="svg-sub" x="296" y="186">aux_buf &amp; slab (NVLink-C2C)</text>
+
+          <!-- Arrows across fence -->
+          <line class="svg-ochre" x1="286" y1="106" x2="271" y2="106" marker-end="url(#arr-och)"/>
+          <line class="svg-sig" x1="271" y1="126" x2="285" y2="126" marker-end="url(#arr-sig)"/>
+          <line class="svg-ochre" x1="205" y1="106" x2="190" y2="106" marker-end="url(#arr-och)"/>
+          <line class="svg-sig" x1="190" y1="126" x2="204" y2="126" marker-end="url(#arr-sig)"/>
+
+          <!-- TOP RIGHT: 4-Node Switchless Ring -->
+          <rect class="svg-panel" x="476" y="10" width="334" height="214"/>
+          <text class="svg-title" x="488" y="29">B · 4-NODE SWITCHLESS CX-7 RING (ring4=1)</text>
+
+          <!-- Ring Nodes -->
+          <rect class="svg-lapis" x="603" y="42" width="80" height="34"/>
+          <text class="svg-head" x="643" y="57" text-anchor="middle">Rank 0</text>
+          <text class="svg-mono" x="643" y="70" text-anchor="middle">2x CX-7</text>
+
+          <rect class="svg-node" x="722" y="96" width="78" height="34"/>
+          <text class="svg-head" x="761" y="111" text-anchor="middle">Rank 1</text>
+          <text class="svg-mono" x="761" y="124" text-anchor="middle">CW + ctrl</text>
+
+          <rect class="svg-lapis" x="603" y="150" width="80" height="34"/>
+          <text class="svg-head" x="643" y="165" text-anchor="middle">Rank 2</text>
+          <text class="svg-mono" x="643" y="178" text-anchor="middle">Opposite</text>
+
+          <rect class="svg-node" x="486" y="96" width="78" height="34"/>
+          <text class="svg-head" x="525" y="111" text-anchor="middle">Rank 3</text>
+          <text class="svg-mono" x="525" y="124" text-anchor="middle">CCW relay</text>
+
+          <!-- Direct cables (bidirectional) -->
+          <line class="svg-sig" x1="684" y1="64" x2="736" y2="94" marker-end="url(#arr-sig)" marker-start="url(#arr-sig)"/>
+          <line class="svg-sig" x1="736" y1="132" x2="684" y2="162" marker-end="url(#arr-sig)" marker-start="url(#arr-sig)"/>
+          <line class="svg-sig" x1="602" y1="162" x2="550" y2="132" marker-end="url(#arr-sig)" marker-start="url(#arr-sig)"/>
+          <line class="svg-sig" x1="550" y1="94" x2="602" y2="64" marker-end="url(#arr-sig)" marker-start="url(#arr-sig)"/>
+
+          <!-- Center relay annotation (fits cleanly inside 158px void) -->
+          <text class="svg-mono" x="643" y="110" text-anchor="middle">0 &lt;-&gt; 2 relay</text>
+          <text class="svg-mono" x="643" y="124" text-anchor="middle">CW (1) &amp; CCW (3)</text>
+
+          <!-- Bottom full-width ring summary -->
+          <text class="svg-mono" x="643" y="206" text-anchor="middle">No switch · Hop-1 -&gt; dmb osh -&gt; Hop-2 · 956 B QP_EX</text>
+
+          <!-- BOTTOM: Single-Sysfence CTA Leader Chain -->
+          <rect class="svg-panel" x="10" y="236" width="800" height="190"/>
+          <text class="svg-title" x="24" y="256">C · SINGLE-SYSFENCE DECODE ALLREDUCE (DS41_AR_FENCE1=1 · PTX ISA CH. 8 BASE CAUSALITY)</text>
+
+          <!-- CTA 0 -->
+          <rect class="svg-node" x="24" y="274" width="142" height="62"/>
+          <text class="svg-head" x="34" y="292">CTA 0 .. k-1</text>
+          <text class="svg-sub" x="34" y="307">store tx_dst[off]</text>
+          <text class="svg-mono" x="34" y="323">__threadfence() (GPU)</text>
+
+          <!-- CTA N-1 -->
+          <rect class="svg-node" x="24" y="350" width="142" height="62"/>
+          <text class="svg-head" x="34" y="368">CTA N-1 (final)</text>
+          <text class="svg-sub" x="34" y="383">store tx_dst[off]</text>
+          <text class="svg-mono" x="34" y="399">__threadfence() (GPU)</text>
+
+          <!-- Step 1 -> 2 arrows -->
+          <line class="svg-sig" x1="166" y1="305" x2="206" y2="305" marker-end="url(#arr-sig)"/>
+          <line class="svg-sig" x1="166" y1="381" x2="206" y2="381" marker-end="url(#arr-sig)"/>
+
+          <!-- CTA Sync + Atomic Chain -->
+          <rect class="svg-node" x="208" y="274" width="184" height="138"/>
+          <text class="svg-head" x="220" y="294">Step 1 + 2 · GPU Scope</text>
+          <text class="svg-sub" x="220" y="312">__syncthreads() -&gt; tid == 0</text>
+          <rect class="svg-panel" x="220" y="324" width="160" height="36"/>
+          <text class="svg-mono" x="228" y="340">atom.acq_rel.gpu.add.u32</text>
+          <text class="svg-mono" x="228" y="353">wob_wave_done[wave]</text>
+          <text class="svg-sub" x="220" y="379">Releases every CTA's writes</text>
+          <text class="svg-sub" x="220" y="394">into final arriving leader</text>
+          <text class="svg-mono" x="220" y="406">prev + 1 == wave_ctas</text>
+
+          <!-- Step 2 -> 3 arrow -->
+          <line class="svg-ochre" x1="392" y1="343" x2="434" y2="343" marker-end="url(#arr-och)"/>
+
+          <!-- Final Leader Single Sysfence -->
+          <rect class="svg-lapis" x="436" y="274" width="182" height="138"/>
+          <text class="svg-head" x="448" y="294">Step 3 · 1x System Scope</text>
+          <text class="svg-mono" x="448" y="314">__threadfence_system();</text>
+          <text class="svg-mono" x="448" y="330">st.release.sys.global.u64</text>
+          <text class="svg-sub" x="448" y="352">Publishes gpu_wave_ready_seq</text>
+          <text class="svg-sub" x="448" y="368">1 sysfence / wave instead of</text>
+          <text class="svg-sub" x="448" y="383">N_CTA sysfences (0-ULP exact)</text>
+          <text class="svg-mono" x="448" y="402">Base Causality: GPU -&gt; SYS</text>
+
+          <!-- Step 3 -> Host Proxy -->
+          <line class="svg-ochre" x1="618" y1="343" x2="656" y2="343" marker-end="url(#arr-och)"/>
+
+          <!-- Host Proxy -->
+          <rect class="svg-node" x="658" y="274" width="138" height="138"/>
+          <text class="svg-head" x="670" y="294">Host RDMA Proxy</text>
+          <text class="svg-sub" x="670" y="314">Observes seq release</text>
+          <text class="svg-sub" x="670" y="330">Posts Direct-MR writes</text>
+          <text class="svg-mono" x="670" y="352">ibv_wr_rdma_write</text>
+          <text class="svg-mono" x="670" y="368">(lockless ibv_td)</text>
+          <text class="svg-sub" x="670" y="394">Zero GPU-side polling</text>
+        </svg>
+        <div class="diagram-cap">
+          Figure 1. Left (A): Grace ARM64 inner-shareable acquire loads do not automatically order prior ConnectX-7 PCIe DMA writes into unified DRAM; explicit <code>dmb oshld</code> (CPU read after NIC write) and <code>dmb osh</code> (Hop-1 NIC write before Hop-2 NIC post) close the outer-shareable boundary. Right (B): Four GB10 nodes form a switchless dual-rail ring where opposite ranks (0 and 2, 1 and 3) cut through both neighbors. Bottom (C): <code>DS41_AR_FENCE1=1</code> collapses per-CTA system fences into a single last-leader system release.
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 ARM64 BARRIERS -->
+    <section class="band" id="barriers">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">03</span>
+          <h2 class="sec-title">Why C11 <code>memory_order_acquire</code> is not enough on ARM64 RDMA</h2>
+        </div>
+        <span class="sec-sub">dmb osh vs dmb oshld across six barrier sites</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          On x86_64, Total Store Order hides a multitude of DMA sins. A polling thread that observes an RDMA-written completion flag with <code>atomic_load_explicit(flag, memory_order_acquire)</code> gets load-load ordering for free against the preceding payload writes from the NIC. On AArch64 (Grace Neoverse/X925 cores inside GB10), that assumption breaks in two distinct ways.
+        </p>
+        <p>
+          First, C11 <code>memory_order_acquire</code> compiles to <code>ldar</code> or <code>dmb ishld</code>, which operates strictly inside the <strong>inner-shareable (ISH)</strong> domain covering the CPU cluster's own caches. An inbound ConnectX-7 RDMA write lands through the I/O coherency fabric in the <strong>outer-shareable (OSH)</strong> domain. Just as <code>rdma-core</code> emits <code>udma_from_device_barrier()</code> (<code>dmb oshld</code> on AArch64) after polling a CQE before touching DMA payload buffers, our proxy and relay loops must place an outer-shareable load barrier after observing an RDMA-delivered sequence flag or control trailer.
+        </p>
+        <p>
+          Second, the <code>ring4</code> cut-through relay is even subtler: the intermediate CPU reads <code>d-&gt;seq_head</code> and <code>d-&gt;seq_tail</code> from an inbound Hop-1 RDMA descriptor, then immediately rings the outbound Hop-2 ConnectX-7 doorbell so the outgoing HCA can DMA-read the staged chunk from <code>aux_buf</code> and ship it to the opposite rank. Here a load-only barrier is insufficient. Ordering the inbound Hop-1 NIC's payload visibility before the outbound Hop-2 NIC's MMIO doorbell store requires a full outer-shareable barrier: <code>dmb osh</code>.
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L4616-L4624">Cohorra/dgx-spark-networking:sparknet/oneshot/_roce_proxy.c:4616-4624</a>
+          <span class="code-lang">C · Hop-1 RX -&gt; Hop-2 TX</span>
+        </div>
+        <pre><code>uint64_t sh = atomic_load_explicit((_Atomic uint64_t *)&amp;d-&gt;seq_head, memory_order_acquire);
+<span class="c-kw">if</span> (sh == rx_seq[s] &amp;&amp;
+    atomic_load_explicit((_Atomic uint64_t *)&amp;d-&gt;seq_tail, memory_order_acquire) == rx_seq[s]) {
+<span class="c-pp">#if defined(__aarch64__)</span>
+    <span class="c-cm">/* Outer-Shareable barrier: ensure Hop-1 NIC DMA payload is visible to Hop-2 NIC. */</span>
+    __asm__ volatile(<span class="c-lit">"dmb osh"</span> ::: <span class="c-lit">"memory"</span>);
+<span class="c-pp">#else</span>
+    __sync_synchronize();
+<span class="c-pp">#endif</span></code></pre>
+      </div>
+
+      <div class="prose">
+        <p>
+          We audited every single RDMA completion observation site across both the oneshot proxy and <code>roce_mesh_t</code>, pairing each ARM64 barrier with a portable <code>__sync_synchronize()</code> fallback so x86_64 CI and offline ASan/UBSan simulation runs exercise the same control flow:
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Barrier Site</th>
+              <th>Instruction</th>
+              <th>What It Orders</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L1744-L1750">_roce_proxy.c:1744-1750</a> &amp; <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L1779-L1785">1779-1785</a></td>
+              <td class="mono">dmb oshld</td>
+              <td>Oneshot relay chunk progress &amp; full-slot flag observation before forwarding to the opposite rank.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L4616-L4624">_roce_proxy.c:4616-4624</a></td>
+              <td class="mono">dmb osh</td>
+              <td><code>mesh_relay_main</code> Hop-1 descriptor arrival before Hop-2 outbound RDMA write posting.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L4698-L4702">_roce_proxy.c:4698-4702</a></td>
+              <td class="mono">dmb oshld</td>
+              <td>Rank-1 control packet forwarding (Rank 0 &rarr; Rank 2 over CW) after observing <code>ctrl_fwd</code> trailer.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5443-L5447">_roce_proxy.c:5443-5447</a></td>
+              <td class="mono">dmb oshld</td>
+              <td><code>roce_mesh_try_poll_ctrl_recv</code> before returning payload slice pointer to caller.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5633-L5637">_roce_proxy.c:5633-5637</a></td>
+              <td class="mono">dmb oshld</td>
+              <td><code>mesh_wait_flags_eq</code> (and <code>mesh_flags_ge</code> at line 5960) before returning completed bulk data.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_gpu_direct_ring.hpp#L1009-L1015">ds41_gpu_direct_ring.hpp:1009-1015</a></td>
+              <td class="mono">dmb osh</td>
+              <td><code>ring_host_to_gpu_dma_fence()</code> ordering host/NIC writes before releasing a doorbell read by the GB10 GPU.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 04 LOCKLESS IBV_TD -->
+    <section class="band" id="ibv-td">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">04</span>
+          <h2 class="sec-title">Extending lockless ConnectX-7 thread domains into <code>roce_mesh_t</code></h2>
+        </div>
+        <span class="sec-sub">Patch 0004b · ibv_td + CQ_EX + QP_EX + 956 B inline</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Standard <code>libmlx5</code> queue pairs acquire an internal spinlock on every <code>ibv_post_send()</code> and <code>ibv_poll_cq()</code> because POSIX verbs allow multiple host threads to share a QP. On a latency-critical relay loop where each QP is strictly single-threaded by construction (caller owns <code>dir_direct</code> and <code>dir_relay_hop1</code>, the relay thread owns <code>dir_relay_hop2</code>, rank 0 owns <code>dir_ctrl</code>), those internal mutexes burn cycles and bounce cache lines on every WQE.
+        </p>
+        <p>
+          Christopher Owen's <code>spark-ds41f</code> patch <code>0004</code> eliminated that lock in the oneshot proxy via <code>ibv_alloc_td()</code> + <code>ibv_alloc_parent_domain()</code> + <code>ibv_create_cq_ex()</code> (<code>IBV_CREATE_CQ_ATTR_SINGLE_THREADED</code>) + <code>ibv_create_qp_ex()</code> (<code>IBV_QP_EX_WITH_RDMA_WRITE</code>). Creating an RC QP exclusively for <code>RDMA_WRITE</code> through the extended API also lets <code>libmlx5</code> drop worst-case atomic/memory-window WQE headers, raising ConnectX-7 inline write capacity from <code>828 B</code> up to <code>972 B</code> hardware max (which we cap at <strong><code>956 B</code></strong> via <code>ROCE_MAX_INLINE_DATA_EX</code> for a 16-byte safety margin).
+        </p>
+        <p>
+          In Cohorra patch <code>0004b</code>, we wired that full lockless fast path across all six QP families in <code>roce_mesh_t</code>, both switchless (<code>ring4=1</code>) and switched (<code>ring4=0</code>), with clean compile-time and runtime fallback to standard verbs whenever <code>ROCE_HAVE_VERBS_TD_EX</code> or HCA thread-domain support is absent:
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L3831-L3860">Cohorra/dgx-spark-networking:sparknet/oneshot/_roce_proxy.c:3831-3860</a>
+          <span class="code-lang">C · roce_mesh_t lockless TD handles</span>
+        </div>
+        <pre><code><span class="c-pp">#if ROCE_HAVE_VERBS_TD_EX</span>
+    <span class="c-cm">/* Per-QP lockless CX-7 Thread Domains + single-threaded CQ_EX + extended WR API (0004b). */</span>
+    <span class="c-kw">struct</span> ibv_cq_ex *dir_direct_cq_ex[2][2];
+    <span class="c-kw">struct</span> ibv_td *dir_direct_td[2][2];
+    <span class="c-kw">struct</span> ibv_pd *dir_direct_ppd[2][2];
+    uint8_t dir_direct_wr_ex[2][2];
+
+    <span class="c-kw">struct</span> ibv_cq_ex *dir_relay_hop1_cq_ex[2];
+    <span class="c-kw">struct</span> ibv_td *dir_relay_hop1_td[2];
+    <span class="c-kw">struct</span> ibv_pd *dir_relay_hop1_ppd[2];
+    uint8_t dir_relay_hop1_wr_ex[2];
+
+    <span class="c-kw">struct</span> ibv_cq_ex *dir_relay_hop2_cq_ex[2];
+    <span class="c-kw">struct</span> ibv_td *dir_relay_hop2_td[2];
+    <span class="c-kw">struct</span> ibv_pd *dir_relay_hop2_ppd[2];
+    uint8_t dir_relay_hop2_wr_ex[2];
+
+    <span class="c-kw">struct</span> ibv_cq_ex *dir_ctrl_cq_ex[2];
+    <span class="c-kw">struct</span> ibv_td *dir_ctrl_td[2];
+    <span class="c-kw">struct</span> ibv_pd *dir_ctrl_ppd[2];
+    uint8_t dir_ctrl_wr_ex[2];
+
+    <span class="c-kw">struct</span> ibv_cq_ex *sw_direct_cq_ex[ROCE_MESH_MAX_WORLD][2];
+    <span class="c-kw">struct</span> ibv_td *sw_direct_td[ROCE_MESH_MAX_WORLD][2];
+    <span class="c-kw">struct</span> ibv_pd *sw_direct_ppd[ROCE_MESH_MAX_WORLD][2];
+    uint8_t sw_direct_wr_ex[ROCE_MESH_MAX_WORLD][2];
+
+    <span class="c-kw">struct</span> ibv_cq_ex *sw_ctrl_cq_ex[ROCE_MESH_MAX_WORLD];
+    <span class="c-kw">struct</span> ibv_td *sw_ctrl_td[ROCE_MESH_MAX_WORLD];
+    <span class="c-kw">struct</span> ibv_pd *sw_ctrl_ppd[ROCE_MESH_MAX_WORLD];
+    uint8_t sw_ctrl_wr_ex[ROCE_MESH_MAX_WORLD];
+<span class="c-pp">#endif</span></code></pre>
+      </div>
+
+      <div class="prose">
+        <p>
+          Two companion host-side optimizations round out <code>roce_mesh_t</code> without changing wire semantics: hop-2 flow-control credit writebacks are batched in 16-slot increments across the 64-slot relay ring (<code>done - sent &gt;= 16u</code>, cutting back-channel credit RDMA writes by 4x), and any <code>aux_buf</code> staging buffer &ge; 2 MiB is aligned to 2 MiB and advised with <code>madvise(..., MADV_HUGEPAGE)</code> prior to <code>memset()</code> and <code>ibv_reg_mr()</code> to cut ConnectX-7 MTT/TLB walks.
+        </p>
+      </div>
+    </section>
+
+    <!-- 05 THREE RDMA BUGS -->
+    <section class="band" id="rdma-bugs">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">05</span>
+          <h2 class="sec-title">Three subtle RDMA bugs caught under ASan/UBSan</h2>
+        </div>
+        <span class="sec-sub">Why an offline verbs simulator beats debugging live hangs</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Debugging a 4-node RoCE ring exclusively on live hardware is slow and masks race conditions that only appear under specific queue depths or scheduling jitter. We expanded the offline C verbs simulator (<a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/tests/oneshot_sim/simulate.c#L1960-L2206"><code>tests/oneshot_sim/simulate.c:1960-2206</code></a>) and ran it under AddressSanitizer and UndefinedBehaviorSanitizer. Three real bugs surfaced immediately.
+        </p>
+
+        <h3>Bug 1: &gt;64 MiB/rail Hop-1 send-queue <code>ENOMEM</code></h3>
+        <p>
+          On a 2-hop relay write to the opposite rank, each <code>256 KiB</code> chunk posts two WQEs onto <code>dir_relay_hop1_qp</code>: one <code>RDMA_WRITE</code> for the payload and one inline <code>RDMA_WRITE</code> for the 48-byte descriptor. The send queue depth is <code>ROCE_MESH_SEND_DEPTH = 512</code>, which holds at most <strong>256 chunks (64 MiB/rail)</strong> before completions must be reaped. Previously, <code>dir_relay_hop1_cq</code> was only drained when the sender ran out of remote relay-ring credits. Against a fast neighbor that returned credits ahead of schedule, the sender never paused to drain its own CQ, silently crossing 512 unpolled WQEs on transfers larger than 64 MiB and blowing up with <code>ENOMEM</code>.
+        </p>
+        <p>
+          The fix drains <code>dir_relay_hop1_cq</code> every 16 chunks inside both <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5103"><code>roce_mesh_post_direct_write</code> (:5103)</a> and <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5757"><code>mesh_post_opp_dual_rail</code> (:5757)</a>:
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5099-L5106">_roce_proxy.c:5099-5106</a> &amp; <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L5753-L5760">:5753-5760</a> · Verified by <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/tests/oneshot_sim/simulate.c#L1960-L2157">simulate.c:1960-2157</a>
+          <span class="code-lang">C · Periodic Hop-1 CQ Drain</span>
+        </div>
+        <pre><code><span class="c-kw">int</span> rc = mesh_post_wr_chain(m-&gt;dir_relay_hop1_qp[dir], hop1_ex, head);
+<span class="c-kw">if</span> (rc != <span class="c-lit">0</span>) {
+    mesh_set_err(m, <span class="c-lit">"ibv_post_send(relay_hop1)"</span>, rc);
+    atomic_store_explicit(&amp;m-&gt;failed, <span class="c-lit">1</span>, memory_order_release);
+    <span class="c-kw">return</span> -<span class="c-lit">1</span>;
+}
+<span class="c-kw">if</span> ((rseq &amp; <span class="c-lit">15u</span>) == <span class="c-lit">0u</span> &amp;&amp; mesh_drain_hop1_cq_all(m, dir) &lt; <span class="c-lit">0</span>) {
+    <span class="c-kw">return</span> -<span class="c-lit">1</span>;
+}</code></pre>
+      </div>
+
+      <div class="prose">
+        <p>
+          In <code>simulate.c</code>, <code>mesh_hop1_sq_drain_test()</code> drives a <code>68 MiB</code> transfer (272 chunks = 544 WQEs &gt; 512) both single-rail and dual-rail simultaneously, asserting that unpolled CQ depth stays below <code>32</code> and peak depth stays below <code>48</code> while every 256 KiB chunk sentinel lands intact on Rank 2.
+        </p>
+
+        <h3>Bug 2: Over-aligned <code>calloc</code> UB, Peterson <code>mesh_wake()</code>, and why <code>relay_parked</code> can never sleep untimed</h3>
+        <p>
+          To kill false sharing on hot cross-thread atomics (<code>relay_parked</code>, <code>worker_parked</code>, <code>mesh_wake_epoch</code>, <code>worker_enq_seq</code>, <code>worker_done_seq</code>), we aligned each field with <code>__attribute__((aligned(128)))</code>. That instantly made <code>alignof(roce_mesh_t) == 128</code>, larger than <code>alignof(max_align_t)</code>. Under UBSan, allocating <code>roce_mesh_t</code> with plain <code>calloc()</code> is undefined behavior because <code>calloc()</code> only guarantees 16-byte alignment. Switching allocation to <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L4260"><code>posix_memalign((void **)&amp;m, 128u, sizeof(*m))</code> (:4260)</a> eliminated both false sharing and alignment UB.
+        </p>
+        <p>
+          Next came the wakeup protocol. If a caller checks <code>worker_parked == 0</code> without a sequential-consistency barrier after incrementing <code>mesh_wake_epoch</code>, the classic lost-wakeup reordering lets the caller miss a thread that is mid-way through setting <code>*_parked = 1</code>, stalling the collective for up to <code>max_sleep_us</code>. Using a Peterson-ordered <code>mesh_wake()</code> keeps active callers strictly read-only on <code>*_parked</code> while guaranteeing that either the caller sees <code>*_parked == 1</code> or the parking thread sees the bumped <code>mesh_wake_epoch</code>:
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L3915-L3925">Cohorra/dgx-spark-networking:sparknet/oneshot/_roce_proxy.c:3915-3925</a>
+          <span class="code-lang">C · Peterson-Ordered Wakeup</span>
+        </div>
+        <pre><code><span class="c-kw">static inline void</span> mesh_wake(roce_mesh_t *m) {
+    <span class="c-kw">if</span> (!m) <span class="c-kw">return</span>;
+    atomic_fetch_add_explicit(&amp;m-&gt;mesh_wake_epoch, <span class="c-lit">1u</span>, memory_order_acq_rel);
+    atomic_thread_fence(memory_order_seq_cst);
+    <span class="c-kw">if</span> (atomic_load_explicit(&amp;m-&gt;worker_parked, memory_order_acquire) != <span class="c-lit">0u</span> &amp;&amp;
+        atomic_exchange_explicit(&amp;m-&gt;worker_parked, <span class="c-lit">0u</span>, memory_order_seq_cst) != <span class="c-lit">0u</span>) {
+        futex_wake_private(&amp;m-&gt;worker_parked);
+    }
+    <span class="c-kw">if</span> (atomic_load_explicit(&amp;m-&gt;relay_parked, memory_order_acquire) != <span class="c-lit">0u</span> &amp;&amp;
+        atomic_exchange_explicit(&amp;m-&gt;relay_parked, <span class="c-lit">0u</span>, memory_order_seq_cst) != <span class="c-lit">0u</span>) {
+        futex_wake_private(&amp;m-&gt;relay_parked);
+    }
+}</code></pre>
+      </div>
+
+      <div class="prose">
+        <p>
+          Even with Peterson ordering, <code>relay_parked</code> has a crucial asymmetry that does not exist for <code>worker_parked</code> (<a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/sparknet/oneshot/_roce_proxy.c#L4852-L4895"><code>_roce_proxy.c:4852-4895</code></a>). A neighbor's Hop-1 relay descriptor arrives silently by remote NIC RDMA write. No local CPU thread on the intermediate node posts anything when that packet arrives, so <strong>nothing on the local host will ever call <code>futex_wake_private(&amp;m-&gt;relay_parked)</code></strong>. If the relay thread ever entered an untimed futex wait, a slightly late peer's data would stall forever on the intermediate node and never reach the opposite rank. Therefore <code>mesh_relay_main()</code> always uses a bounded <code>timespec</code> on <code>futex_wait_private</code>, and when a bounded wait expires without a local epoch bump, sets <code>idle_iters = 63u</code> so the loop scans incoming descriptors once and immediately re-parks without burning 64 empty spin iterations. When <code>SPARKNET_ROCE_IDLE_SLEEP_US=0</code> and <code>!host_wake</code>, both threads honor pure busy-spin (verified by <code>mesh_wake_and_idle_zero_test()</code> in <a href="https://github.com/Cohorra/dgx-spark-networking/blob/9e2da8e4d03f44eab540006d2f410bd5ee65096b/tests/oneshot_sim/simulate.c#L2159-L2206"><code>simulate.c:2159-2206</code></a>).
+        </p>
+
+        <h3>Bug 3: Wire ABI drift (<code>2 &rarr; 3</code>)</h3>
+        <p>
+          Adding optional relaxed-ordering remote keys (<code>slab_rkey_ro</code> and <code>aux_rkey_ro</code>) into <code>roce_mesh_blob_t</code> shifted every subsequent QPN field in the bootstrap handshake blob. Leaving <code>ROCE_MESH_ABI_VERSION</code> at <code>2</code> meant a mixed cluster running one old node and three new nodes would silently parse misaligned queue-pair numbers and hang on the first RDMA write. Bumping <code>ROCE_MESH_ABI_VERSION</code> and <code>SPARKNET_ROCE_MESH_ABI_VERSION</code> from <strong><code>2</code> to <code>3</code></strong> guarantees mixed builds fail fast with an explicit ABI mismatch inside <code>roce_mesh_connect()</code>.
+        </p>
+      </div>
+    </section>
+
+    <!-- 06 SINGLE-SYSFENCE PROOF -->
+    <section class="band" id="sysfence">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">06</span>
+          <h2 class="sec-title">PTX ISA Ch. 8 Base Causality proof for <code>DS41_AR_FENCE1=1</code></h2>
+        </div>
+        <span class="sec-sub">Cutting N_CTA system fences down to 1, plus the __shfl_sync trap</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Inside <code>cohorra-ds41-fast</code>, every decode layer writes partial projections into a pinned Direct-MR transmit buffer (<code>tx_dst</code>) across many CTAs, then releases a host-visible <code>uint64_t</code> doorbell (<code>gpu_wave_ready_seq</code>) so the Grace RDMA proxy can ship the wave across the ring. The conservative baseline executed <code>__threadfence_system()</code> in <em>every single CTA</em> before incrementing the arrival counter. On GB10 unified memory, a system-scope fence flushes through the NVLink-C2C coherence domain; paying that cost in every CTA of every AllReduce wave across 40 layers adds up fast.
+        </p>
+        <p>
+          <code>DS41_AR_FENCE1=1</code> replaces all non-final CTAs' system fences with GPU-scope <code>__threadfence()</code> and performs exactly <strong>one</strong> <code>__threadfence_system()</code> + <code>st.release.sys.global.u64</code> in the final arriving CTA leader. Under <strong>PTX ISA Chapter 8 (Memory Consistency Model, Base Causality)</strong>, the ordering from every producing thread in every CTA to the host proxy holds in three exact steps:
+        </p>
+      </div>
+
+      <div class="proof-grid">
+        <div class="proof-step">
+          <div class="proof-tag">Step 1 · Intra-CTA</div>
+          <div class="proof-head">__threadfence() + __syncthreads()</div>
+          <div class="proof-body">
+            Every thread in CTA <em>c</em> stores its slice to <code>tx_dst</code>, issues a GPU-scope fence (<code>__threadfence()</code>), and enters <code>__syncthreads()</code>. All payload writes by threads in CTA <em>c</em> are program-ordered and GPU-scope visible before CTA <em>c</em>'s leader (<code>tid == 0</code>) runs.
+          </div>
+        </div>
+        <div class="proof-step">
+          <div class="proof-tag">Step 2 · Cross-CTA</div>
+          <div class="proof-head">atom.acq_rel.gpu chain</div>
+          <div class="proof-body">
+            Each CTA leader executes <code>fetch_add(1, acq_rel)</code> at GPU scope on the single counter <code>wob_wave_done[wave]</code>. By release-acquire synchronization along the modification order of that atomic, every earlier CTA's writes happen-before the final leader observing <code>prev + 1 == wave_ctas</code>.
+          </div>
+        </div>
+        <div class="proof-step">
+          <div class="proof-tag">Step 3 · GPU &rarr; System</div>
+          <div class="proof-head">__threadfence_system() + st.release.sys</div>
+          <div class="proof-body">
+            The sole final leader executes <code>__threadfence_system()</code> followed by <code>st.release.sys.global.u64</code> on <code>gpu_wave_ready_seq</code>. Under PTX Base Causality, the transitive GPU-scope causality chain terminating in a system-scope release makes every CTA's stores visible to the Grace CPU and ConnectX-7 NIC.
+          </div>
+        </div>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_decode_fused.cuh#L286-L291">ds41_decode_fused.cuh:286-291</a>, <a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_decode_fused.cuh#L2889-L2905">:2889-2905</a>, <a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_cuda_primitives.cuh#L776-L787">ds41_cuda_primitives.cuh:776-787</a>, <a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_gpu_direct_ring.hpp#L2585-L2593">ds41_gpu_direct_ring.hpp:2585-2593</a>
+          <span class="code-lang">CUDA / PTX · Single-Sysfence Wave Release</span>
+        </div>
+        <pre><code><span class="c-cm">// ds41_decode_fused.cuh:286-291 (and inline PTX atom.acq_rel.gpu in ds41_cuda_primitives.cuh:776-787)</span>
+__device__ __forceinline__ <span class="c-kw">bool</span> last_arrival(uint32_t* counter, uint32_t expected) {
+    ::cuda::atomic_ref&lt;uint32_t, ::cuda::thread_scope_device&gt; ctr(*counter);
+    <span class="c-kw">if</span> (ctr.fetch_add(<span class="c-lit">1u</span>, ::cuda::memory_order_acq_rel) + <span class="c-lit">1u</span> != expected) <span class="c-kw">return false</span>;
+    ctr.store(<span class="c-lit">0u</span>, ::cuda::memory_order_relaxed);
+    <span class="c-kw">return true</span>;
+}
+
+<span class="c-cm">// ds41_decode_fused.cuh:2889-2905</span>
+<span class="c-kw">if</span> (wh_sink.ar_fence1) {
+    __threadfence();
+} <span class="c-kw">else</span> {
+    __threadfence_system();
+}
+__syncthreads();
+<span class="c-kw">if</span> (tid == <span class="c-lit">0</span>) {
+    <span class="c-kw">const int</span> wave = n_cta / ds41::wormhole::kWormholeWaveCols;
+    <span class="c-kw">if</span> (detail::last_arrival(&amp;wh_sink.wave_sync-&gt;wob_wave_done[wave], wave_ctas)) {
+        __threadfence_system();
+        <span class="c-cm">// PTX: st.release.sys.global.u64 [%0], %1 (ds41_gpu_direct_ring.hpp:2585-2593)</span>
+        ds41::comm::ds41_st_rel_sys_u64(
+            &amp;wh_sink.ring_ctrl-&gt;slots[wh_sink.ring_ds-&gt;active_slot_idx].gpu_wave_ready_seq[wave].seq,
+            wh_sink.ring_ds-&gt;active_seq);
+    }
+}</code></pre>
+      </div>
+
+      <div class="note-box">
+        <div class="note-title">The <code>__shfl_sync</code> warp-ordering trap</div>
+        <p>
+          In the rank-sharded mHC transmit kernel (<a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_mhc_shard_tx_body.cuh#L42-L68"><code>include/ds41_mhc_shard_tx_body.cuh:42-68</code></a>), only lane 0 of warp 0 executes <code>atom.acq_rel.gpu</code> on the group arrival counter, then broadcasts <code>is_grp_last</code> to lanes <code>1..31</code> via <code>__shfl_sync(0xFFFFFFFFu, is_grp_last ? 1 : 0, 0)</code> so the whole warp can cooperatively reduce sibling CTAs' staged splits via <code>__ldcg</code>.
+        </p>
+        <p>
+          Here is the trap: <strong><code>__shfl_sync</code> is a register exchange, not a memory synchronization primitive.</strong> Under the PTX memory model, lane 0's acquire edge does <em>not</em> automatically transfer memory ordering to lanes <code>1..31</code> through a shuffle. Without an explicit <code>__syncwarp(); __threadfence();</code> inside the <code>if (is_grp_last)</code> branch, lanes <code>1..31</code> can legally issue speculative or stale loads from sibling CTAs' scratch slots. Adding that barrier makes cooperative warp reduction sound while keeping the outer single-sysfence release intact.
+        </p>
+      </div>
+
+      <div class="code-fig">
+        <div class="code-bar">
+          <a href="https://github.com/Cohorra/cohorra-ds41-fast/blob/0ef3c8dcaebaf3cd2c35b075e27e7160f404fdb9/include/ds41_mhc_shard_tx_body.cuh#L42-L68">Cohorra/cohorra-ds41-fast:include/ds41_mhc_shard_tx_body.cuh:42-68</a>
+          <span class="code-lang">CUDA · Closing the __shfl_sync Ordering Gap</span>
+        </div>
+        <pre><code>is_grp_last = (__shfl_sync(<span class="c-lit">0xFFFFFFFFu</span>, is_grp_last ? <span class="c-lit">1</span> : <span class="c-lit">0</span>, <span class="c-lit">0</span>) != <span class="c-lit">0</span>);
+<span class="c-kw">if</span> (is_grp_last) {
+    <span class="c-cm">// Lane 0 performed atom.acq_rel.gpu; __shfl_sync carries no memory</span>
+    <span class="c-cm">// ordering for lanes 1..31, so synchronize warp and fence GPU scope</span>
+    <span class="c-cm">// before cooperative __ldcg reads of sibling CTAs' staged splits.</span>
+    __syncwarp();
+    __threadfence();
+    <span class="c-kw">const</span> uint64_t next_seq = dmr_ds-&gt;gpu_seq_counter + <span class="c-lit">1ull</span>;
+    <span class="c-kw">const bool</span> ok = ds41::comm::ds41_ring_wait_send_credit_multi_cta_warp_device(dmr_ctrl, dmr_ds, next_seq);
+    <span class="c-kw">if</span> (ok) {
+        <span class="c-kw">const</span> uint32_t sidx = ds41::comm::ring_slot_index(next_seq, dmr_ds-&gt;initial_seq);
+        <span class="c-kw">float</span>* dst = <span class="c-kw">reinterpret_cast</span>&lt;<span class="c-kw">float</span>*&gt;(dmr_ds-&gt;tx_buf[sidx] + byte_off);
+        <span class="c-kw">const int</span> local_beg = Shape::group_begin(rank, grp);
+        dev_mhc_reduce_and_store_group_warp0&lt;Shape&gt;(
+            stage_splits, dst, M, n8_id, grp, local_beg, grp_cnt, lane);
+        <span class="c-kw">if constexpr</span> (AR_FENCE1) {
+            __threadfence();
+        } <span class="c-kw">else</span> {
+            __threadfence_system();
+        }
+    }
+}</code></pre>
+      </div>
+    </section>
+
+    <!-- 07 DEAD ENDS & KILL-GATES -->
+    <section class="band" id="kill-gates">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">07</span>
+          <h2 class="sec-title">Dead ends &amp; kill-gates</h2>
+        </div>
+        <span class="sec-sub">Six plausible optimizations rejected by silicon measurements</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          Half of systems engineering is knowing which clever ideas to throw away once real counters come back. Every item below was implemented, benchmarked on GB10 hardware or real <code>DeepSeek-V4.1-Flash-1214</code> tensors, and deliberately killed or defaulted off:
+        </p>
+      </div>
+
+      <div class="kill-list">
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">1. PCIe Relaxed Ordering (DS41_RING_RO)</span>
+            <span class="kill-verdict">Default: 0</span>
+          </div>
+          <p>
+            We built secondary <code>IBV_ACCESS_RELAXED_ORDERING</code> memory regions (<code>slab_mr_ro</code>, <code>aux_mr_ro</code>) for bulk data while keeping flag writes strictly ordered, and covered them in <code>simulate.c</code>. Under symmetric GB10 thermal runs, strict PCIe ordering (<code>DS41_RING_RO=0</code>) matched or beat relaxed ordering, so production stays strict by default.
+          </p>
+        </div>
+
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">2. Single-Buffer Dual-Rail Striping</span>
+            <span class="kill-verdict">+12 us penalty</span>
+          </div>
+          <p>
+            Sub-splitting one collective buffer across both rails on a shared ConnectX-7 NIC added roughly <code>12 us</code> of CQ/doorbell overhead (<code>67.65 us</code> vs <code>55.62 us</code> at <code>640 KiB</code>). TP4 instead shards peers across rails (one rail per peer) rather than striping one message across two QPs on the same HCA.
+          </p>
+        </div>
+
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">3. GPU UAR Doorbell &amp; In-Graph RoCE Polling</span>
+            <span class="kill-verdict">Hard-reset hazard</span>
+          </div>
+          <p>
+            Direct GPU-to-NIC UAR doorbell submission (<code>NIC_HANDLER_GPU_SM_DB</code>) and GPU-side RoCE polling inside CUDA graphs triggered host reboots and a 96%-utilized hung GPU on GB10 with no classified driver error. The runtime keeps segmented CUDA graphs separated by host-coordinated RoCE boundaries.
+          </p>
+        </div>
+
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">4. cudaHostRegister for Weights or KV</span>
+            <span class="kill-verdict">3.5x slower</span>
+          </div>
+          <p>
+            Direct GB10 silicon measurements showed <code>cudaMalloc</code> hitting <code>248.0 GB/s</code> cold DRAM and <code>1,524.4 GB/s</code> L2-hot (12 MB), whereas <code>cudaHostRegister</code> topped out at <code>438.6 GB/s</code> (3.5x Tegra uncached L2 penalty). All weights and KV pools stay in <code>cudaMalloc</code>; <code>cudaHostRegister</code> is strictly confined to <code>O_DIRECT</code> Engram and RDMA staging.
+          </p>
+        </div>
+
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">5. Persistent Prefill Dense Projections</span>
+            <span class="kill-verdict">-1.6 to -2.2% live</span>
+          </div>
+          <p>
+            <code>DS41_PREFILL_DENSE_PERSIST</code> shaved <code>11.7-18.2 ms</code> per 16K chunk on a single isolated GB10. Across 4 live nodes it ran <code>1.6-2.2%</code> slower because register-heavy persistent blocks occupied all 48 SMs and starved the Direct-MR ring kernels waiting to schedule. Kept default <code>0</code> with an explicit SM reserve knob.
+          </p>
+        </div>
+
+        <div class="kill-card">
+          <div class="kill-head">
+            <span class="kill-name">6. Rank-256 SVD Certified Target LM Head</span>
+            <span class="kill-verdict">75.3% residual</span>
+          </div>
+          <p>
+            On real <code>DeepSeek-V4.1-Flash-1214</code> <code>embed.weight</code> (<code>[129280, 5120]</code>), Rank-256 SVD left a <code>75.3%</code> residual L2 norm (<code>||r_v|| = 6.24</code>), certifying only <code>18.8%</code> of peaked and <code>0.0%</code> of mixed queries. Rejected for the target head (which uses exact per-row INT8 / 4-bit certified screening, <code>0-ULP</code>) and restricted strictly to the drafter.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 PROTOCOL 5 RECEIPTS & CREDITS -->
+    <section class="band" id="receipts">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">08</span>
+          <h2 class="sec-title">Audited Protocol 5 receipts &amp; upstream credits</h2>
+        </div>
+        <span class="sec-sub">Enntity/sparkmodelbench#236 · Official Weights · Full Features</span>
+      </div>
+
+      <div class="prose">
+        <p>
+          The complete stack (<code>Cohorra/cohorra-ds41-fast v1.0.0</code> + <code>Cohorra/dgx-spark-networking</code> Mesh ABI v3 + <code>spark-clock-control v11.2</code> thermal cap &le; 2,520 MHz) was certified end-to-end on <a href="https://github.com/Enntity/sparkmodelbench/pull/236">SparkModelBench Protocol 5 (#236)</a> across 4x GB10 (512 GB unified LPDDR5X) running unmodified <code>deepseek-ai/DeepSeek-V4.1-Flash-1214</code> weights with exact native KV (<code>0-ULP</code>, <code>BINV=1</code>, <code>TVD=0.0</code>, <code>28/28</code> artifact SHA256SUMS verified, <code>6/6</code> native capabilities on one continuous endpoint):
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Protocol 5 Dimension</th>
+              <th class="num">Measured Receipt</th>
+              <th>Verification Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>SparkIndex 2.3 (Official Weights)</strong></td>
+              <td class="num"><strong>#1 · 91.0339</strong></td>
+              <td>Unmodified FP8 dense + MXFP4 experts, exact packed FP4 KV, <code>0-ULP</code>, <code>BINV=1</code>, <code>TVD=0.0</code></td>
+            </tr>
+            <tr>
+              <td><strong>RigMark Quality</strong></td>
+              <td class="num"><strong>12 / 12</strong></td>
+              <td><code>431.8 s</code> total wall; <code>statement-redact</code> passed in <code>239.8 s</code> (<code>37,224</code> output tokens)</td>
+            </tr>
+            <tr>
+              <td><strong>2-Hop Long-Context Needles</strong></td>
+              <td class="num"><strong>24 / 24</strong></td>
+              <td><code>100.0%</code> across 16K, 32K, 64K, and 128K depths in <code>44.75 s</code></td>
+            </tr>
+            <tr>
+              <td><strong>Interactive Decode (15/15 gates)</strong></td>
+              <td class="num"><strong>151.64 / 97.72 / 202.23</strong></td>
+              <td>Median tok/s across Code / Prose / Structured (varied Protocol 5 prompts, 0 duplicates)</td>
+            </tr>
+            <tr>
+              <td><strong>Concurrency Aggregate (C1 / C2 / C4 / C8)</strong></td>
+              <td class="num"><strong>316.23 tok/s (C8)</strong></td>
+              <td><code>109.00</code> (C1) · <code>148.33</code> (C2) · <code>220.40</code> (C4) · <code>316.23</code> (C8) aggregate tok/s</td>
+            </tr>
+            <tr>
+              <td><strong>Cold Prefill (0 cached tokens verified)</strong></td>
+              <td class="num"><strong>17,292 tok/s (128K)</strong></td>
+              <td><code>12,971</code> (8K) · <code>17,000</code> (32K) · <code>17,109</code> (64K) · <code>17,292</code> (128K) · <code>17,062</code> (256K) tok/s</td>
+            </tr>
+            <tr>
+              <td><strong>Staggered C4 &amp; Prompt NLL</strong></td>
+              <td class="num"><strong>13.15 s · 0.87145</strong></td>
+              <td><code>0.60 s</code> max visible gap (4/4 full streams); NLL <code>1.29618</code> short / <code>0.55353</code> 32K (54,957 tok, 0 non-finite)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="prose">
+        <h3>Upstream credits &amp; lineage</h3>
+        <p>
+          None of these numbers exist in isolation. Every upstream contributor whose code, architecture, or benchmark suite made this stack possible is credited below and preserved verbatim in our repository <code>LICENSE</code>, <code>NOTICE</code>, and <code>CREDITS.md</code> files:
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Author / Project</th>
+              <th>License</th>
+              <th>Contribution to This Stack</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><a href="https://github.com/christopherowen/dgx-spark-networking">christopherowen</a></td>
+              <td class="mono">Apache-2.0</td>
+              <td><code>dgx-spark-networking v0.9.4</code> (16.9 us switchless 4-node oneshot baseline), <code>spark-ds41f</code> patches <code>0001-0010</code> (incl. oneshot <code>ibv_td</code>), GB10 <code>DISPLAY_FRM</code> carve-out reclamation, and formal-audit fixes.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/local-inference-lab/b12x">local-inference-lab/b12x</a></td>
+              <td class="mono">Apache-2.0</td>
+              <td>Originated the RoCEnante oneshot RoCE proxy architecture from which <code>_roce_proxy.c</code> descends.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/knapcio/ds41-fast">knapcio/ds41-fast</a></td>
+              <td class="mono">MIT</td>
+              <td>Base C++17/CUDA <code>sm_121a</code> inference engine (<code>v0.18.0</code> + TP4 safety/ops cherry-picks), elastic CUDA VMM KV pool, packed FP4 KV, 4-bit certified target LM head, Rust frontend, and <code>0-ULP</code> / <code>BINV=1</code> verification suite.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Aldrise/aldrise-dsv41-spark-quant">Aldrise</a></td>
+              <td class="mono">Apache-2.0</td>
+              <td>Per-block-32 BF16-scaled MXFP4 draft head, Tensor-Core FlashMLA DSpark bidirectional attention, and graph memory-pressure eviction (adapted here strictly for lossless draft-only TP4 execution).</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/MiaAI-Lab">MiaAI-Lab</a></td>
+              <td class="mono">MIT / Apache-2.0</td>
+              <td>Two-tier unified-memory watchdog (<code>memguard.sh</code> with <code>@krunkosaurus</code> locale-safe arithmetic), <code>fleet-doctor.py</code> design, register E2M1 widening, and split-K BF16 Tensor-Core GEMV tile layout.</td>
+            </tr>
+            <tr>
+              <td class="mono">NVIDIA Flare</td>
+              <td class="mono">Apache-2.0</td>
+              <td>Count-Min TinyLFU sketch adapted for Tier-2 Engram hot-cache admission filtering.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/Enntity/sparkmodelbench">Enntity</a></td>
+              <td class="mono">Public Bench</td>
+              <td>SparkModelBench Protocol 5 suite, SparkIndex 2.3 scoring, staggered C4, prompt NLL, and 2-hop long-context needle verification.</td>
+            </tr>
+            <tr>
+              <td class="mono"><a href="https://github.com/alexellis/rigmark">RigMark</a> (Alex Ellis)</td>
+              <td class="mono">Public Bench</td>
+              <td>Multi-node interactive decode, concurrency, prefill, and 12-task RigMark Quality benchmark harnesses.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- FURTHER READING -->
+    <section class="band" id="more">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">&rarr;</span>
+          <h2 class="sec-title">More engineering notes</h2>
+        </div>
+        <span class="sec-sub"><a class="inline-link" href="../index.html">Back to zainalzh.github.io</a></span>
+      </div>
+
+      <div class="more-grid">
+        <a class="essay-card" href="barehttp-tls13-deflate.html">
+          <div class="essay-k">Systems Note 02 · Rust / TLS 1.3 / DEFLATE</div>
+          <div class="essay-t">Collapsing 400 Rust Crates to 7: TLS 1.3 NewSessionTicket Pool Traps and 630 MiB/s Pure-Rust DEFLATE</div>
+          <div class="essay-d">Replacing hyper, reqwest, tungstenite, and flate2 with 5,397 lines of #![forbid(unsafe_code)] Rust: 3-stage TLS 1.3 pooling, 9-bit Huffman LUTs, and Slice-by-8 CRC-32.</div>
+        </a>
+        <a class="essay-card" href="forward-only-market-eval.html">
+          <div class="essay-k">Systems Note 03 · Markets / Proper Scoring</div>
+          <div class="essay-t">Forward-Only Market Evaluation Without Lying to Yourself: 240-Second Commit Gates, flock Hash Ledgers, and Student-t CRPS</div>
+          <div class="essay-d">Eliminating backtest leakage across 58 continuous Hyperliquid perpetuals with hard commit gates, immutable SQLite WAL bars, and a 23.1x NY clock variance swing.</div>
+        </a>
+      </div>
+
+      <footer class="site-foot">
+        <span>Zain · Columbus, OH</span>
+        <span>Static HTML + OFL Cohorra Grotesk. No analytics, no cookies, no third-party requests.</span>
+      </footer>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var buttons = document.querySelectorAll('[data-set-theme]');
+  function applyTheme(theme) {
+    root.dataset.theme = theme;
+    buttons.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.setTheme === theme ? 'true' : 'false');
+    });
+    try { localStorage.setItem('zain-theme', theme); } catch (e) {}
+  }
+  applyTheme(root.dataset.theme === 'paper' ? 'paper' : 'night');
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { applyTheme(b.dataset.setTheme); });
+  });
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('.rail-nav a'));
+  if ('IntersectionObserver' in window && navLinks.length) {
+    var byId = {};
+    navLinks.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && byId[entry.target.id]) {
+          navLinks.forEach(function (a) { a.classList.remove('active'); });
+          byId[entry.target.id].classList.add('active');
+        }
+      });
+    }, { rootMargin: '-18% 0px -65% 0px' });
+    Object.keys(byId).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+})();
+</script>
+</body>
+</html>

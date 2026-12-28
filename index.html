@@ -981,8 +981,9 @@ footer.site-foot {
       <li><a href="#receipts"><span class="num">02</span><span>Numbers</span></a></li>
       <li><a href="#stack"><span class="num">03</span><span>System stack</span></a></li>
       <li><a href="#oss"><span class="num">04</span><span>Open source</span></a></li>
-      <li><a href="#background"><span class="num">05</span><span>Background</span></a></li>
-      <li><a href="#contact"><span class="num">06</span><span>Contact</span></a></li>
+      <li><a href="#writing"><span class="num">05</span><span>Writing</span></a></li>
+      <li><a href="#background"><span class="num">06</span><span>Background</span></a></li>
+      <li><a href="#contact"><span class="num">07</span><span>Contact</span></a></li>
     </ul>
 
     <div class="rail-foot">
@@ -1405,8 +1406,8 @@ footer.site-foot {
               <a class="repo-slug" href="https://github.com/ZainAlzh/local-code-grounding">ZainAlzh/local-code-grounding</a>
               <span class="repo-stack">Python · Tree-sitter · Qdrant · MCP</span>
             </div>
-            <div class="repo-desc">Self-hosted AST graph, SQLite FTS5, Qdrant, and cross-encoder reranker behind fail-closed flock atomic generation swaps and rollbacks, exposing 8 REST routes and 5 FastMCP tools.</div>
-            <div class="repo-receipt">8 REST · 5 MCP · 20 tests</div>
+            <div class="repo-desc">Self-hosted AST graph, SQLite FTS5, Qdrant, and cross-encoder reranker behind fail-closed flock atomic generation swaps and rollbacks, exposing 8 REST routes and 5 FastMCP tools (32-query self-repo CPU ablation: 0.667 R@1, 1.00 R@10, 0.74 ms p95).</div>
+            <div class="repo-receipt">23 tests · 0.74 ms p95</div>
           </li>
 
           <li class="repo-row" id="repo-local-llm-workers-mcp">
@@ -1415,7 +1416,7 @@ footer.site-foot {
               <span class="repo-stack">Python stdlib MCP · 0 deps</span>
             </div>
             <div class="repo-desc">Stdio JSON-RPC 2.0 MCP server dispatching bounded parallel read-only audits and branch-isolated, allowlisted code edits onto local OpenAI-compatible servers with warm KV followups and pluggable RulePolicy.</div>
-            <div class="repo-receipt">6 MCP tools · 0 deps</div>
+            <div class="repo-receipt">6 tools · 31 pytest</div>
           </li>
         </ul>
       </div>
@@ -1475,11 +1476,51 @@ footer.site-foot {
       </div>
     </section>
 
-    <!-- 05 BACKGROUND -->
-    <section class="band" id="background">
+    <!-- 05 TECHNICAL WRITING -->
+    <section class="band" id="writing">
       <div class="sec-head">
         <div class="sec-title-wrap">
           <span class="sec-num">05</span>
+          <h2 class="sec-title">Technical notes</h2>
+        </div>
+        <span class="sec-sub">Primary-source postmortems &amp; receipts</span>
+      </div>
+
+      <ul class="repo-list">
+        <li class="repo-row">
+          <div class="repo-id">
+            <a class="repo-slug" href="writing/gb10-roce-arm64-barriers.html">01 · ARM64 RoCEv2 &amp; GB10</a>
+            <span class="repo-stack">ARM64 · ibverbs · CUDA PTX</span>
+          </div>
+          <div class="repo-desc">ARM64 outer-shareable barriers (dmb osh / dmb oshld), lockless ConnectX-7 thread domains, three ASan/UBSan RDMA bugs, single-sysfence decode AllReduce (PTX ISA Ch. 8), and dead ends on 4x GB10.</div>
+          <div class="repo-receipt"><a class="inline-link" href="writing/gb10-roce-arm64-barriers.html">Read note ↗</a></div>
+        </li>
+
+        <li class="repo-row">
+          <div class="repo-id">
+            <a class="repo-slug" href="writing/barehttp-tls13-deflate.html">02 · barehttp &amp; DEFLATE</a>
+            <span class="repo-stack">Rust 2024 · TLS 1.3 · RFC 1951</span>
+          </div>
+          <div class="repo-desc">Collapsing ~400 Rust crates to 7: the 3-stage TLS 1.3 NewSessionTicket / KeyUpdate liveness probe and five zero-unsafe DEFLATE and Slice-by-8 CRC-32 speedups.</div>
+          <div class="repo-receipt"><a class="inline-link" href="writing/barehttp-tls13-deflate.html">Read note ↗</a></div>
+        </li>
+
+        <li class="repo-row">
+          <div class="repo-id">
+            <a class="repo-slug" href="writing/forward-only-market-eval.html">03 · Forward-only eval</a>
+            <span class="repo-stack">Proper scoring · SQLite · CRPS</span>
+          </div>
+          <div class="repo-desc">Forward-only probabilistic market evaluation without backtest leakage: 240-second hard commit gates, flock hash ledgers, Student-t(5) CRPS, and the 23.1x NY session variance swing.</div>
+          <div class="repo-receipt"><a class="inline-link" href="writing/forward-only-market-eval.html">Read note ↗</a></div>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 06 BACKGROUND -->
+    <section class="band" id="background">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">06</span>
           <h2 class="sec-title">Background</h2>
         </div>
         <span class="sec-sub">Fisher College of Business · Finance</span>
@@ -1513,11 +1554,11 @@ footer.site-foot {
       </div>
     </section>
 
-    <!-- 06 CONTACT -->
+    <!-- 07 CONTACT -->
     <section class="band" id="contact">
       <div class="sec-head">
         <div class="sec-title-wrap">
-          <span class="sec-num">06</span>
+          <span class="sec-num">07</span>
           <h2 class="sec-title">Contact</h2>
         </div>
         <span class="sec-sub">Direct lines</span>
