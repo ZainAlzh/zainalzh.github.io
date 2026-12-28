@@ -1212,29 +1212,34 @@ footer.site-foot {
             <text class="tier-lbl" x="4" y="187">T2 · SERVING</text>
             <text class="tier-lbl" x="4" y="201">&amp; TRANSPORT</text>
             <a href="#repo-cohorra-ds41-fast">
-              <rect class="node-box lapis" x="116" y="166" width="132" height="50"/>
-              <text class="node-title" x="124" y="187">cohorra-ds41</text>
-              <text class="node-sub" x="124" y="203">TP=4 · 0-ULP</text>
+              <rect class="node-box lapis" x="116" y="166" width="110" height="50"/>
+              <text class="node-title" x="123" y="187">ds41-fast</text>
+              <text class="node-sub" x="123" y="203">TP=4 · 0-ULP</text>
             </a>
             <a href="#repo-blackwell-tp3-vllm">
-              <rect class="node-box" x="256" y="166" width="132" height="50"/>
-              <text class="node-title" x="264" y="187">blackwell-tp3</text>
-              <text class="node-sub" x="264" y="203">sm_120 · 342.5/s</text>
+              <rect class="node-box" x="233" y="166" width="110" height="50"/>
+              <text class="node-title" x="240" y="187">blackwell-tp3</text>
+              <text class="node-sub" x="240" y="203">sm_120 · 342.5/s</text>
             </a>
             <a href="#repo-ulysses-dit-dist">
-              <rect class="node-box" x="396" y="166" width="136" height="50"/>
-              <text class="node-title" x="404" y="187">ulysses-dit-dist</text>
-              <text class="node-sub" x="404" y="203">2x2 ring · SP+CFG</text>
+              <rect class="node-box" x="350" y="166" width="112" height="50"/>
+              <text class="node-title" x="357" y="187">ulysses-dit</text>
+              <text class="node-sub" x="357" y="203">2x2 ring SP+CFG</text>
             </a>
             <a href="#repo-spark-router">
-              <rect class="node-box" x="540" y="166" width="132" height="50"/>
-              <text class="node-title" x="548" y="187">spark-router</text>
-              <text class="node-sub" x="548" y="203">0-drop SSE swap</text>
+              <rect class="node-box" x="469" y="166" width="110" height="50"/>
+              <text class="node-title" x="476" y="187">spark-router</text>
+              <text class="node-sub" x="476" y="203">0-drop SSE swap</text>
             </a>
             <a href="#repo-barehttp">
-              <rect class="node-box" x="680" y="166" width="134" height="50"/>
-              <text class="node-title" x="688" y="187">barehttp + chat</text>
-              <text class="node-sub" x="688" y="203">0 unsafe · E2EE</text>
+              <rect class="node-box" x="586" y="166" width="110" height="50"/>
+              <text class="node-title" x="593" y="187">barehttp</text>
+              <text class="node-sub" x="593" y="203">0 unsafe HTTP</text>
+            </a>
+            <a href="#repo-securechat">
+              <rect class="node-box" x="703" y="166" width="111" height="50"/>
+              <text class="node-title" x="710" y="187">securechat</text>
+              <text class="node-sub" x="710" y="203">581 CI · E2EE</text>
             </a>
 
             <!-- Tier 1: Metal, Collectives & Thermal -->
@@ -1356,7 +1361,7 @@ footer.site-foot {
               <span class="repo-stack">PyTorch · Distributed · Apache-2.0</span>
             </div>
             <div class="repo-desc">DeepSpeed Ulysses sequence parallelism (fused QKV All-to-All, per-rank INT8 LocalHeadPrefixCache) and 1-hop switchless 2x2 ring CFG+SP collectives for 3D/4D/5D DiTs, plus optional GPL-3.0 ComfyUI adapter.</div>
-            <div class="repo-receipt">&lt; 1e-5 · 12 Gloo tests</div>
+            <div class="repo-receipt">&lt; 1e-5 · 12 pytest</div>
           </li>
 
           <li class="repo-row" id="repo-spark-clock-control">
@@ -1551,16 +1556,19 @@ footer.site-foot {
 
   var filterBtns = document.querySelectorAll('[data-filter]');
   var groups = document.querySelectorAll('[data-group]');
-  filterBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var val = btn.dataset.filter;
-      filterBtns.forEach(function (b) {
-        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
-      });
-      groups.forEach(function (g) {
-        g.hidden = val !== 'all' && g.dataset.group !== val;
-      });
+  function setFilter(val) {
+    filterBtns.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.filter === val ? 'true' : 'false');
     });
+    groups.forEach(function (g) {
+      g.hidden = val !== 'all' && g.dataset.group !== val;
+    });
+  }
+  filterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () { setFilter(btn.dataset.filter); });
+  });
+  document.querySelectorAll('a[href^="#repo-"]').forEach(function (link) {
+    link.addEventListener('click', function () { setFilter('all'); });
   });
 
   var navLinks = Array.prototype.slice.call(document.querySelectorAll('.rail-nav a'));
