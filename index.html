@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Zain: founder of Cohorra. Neural market models, local GPU and RoCEv2 inference clusters, multi-agent control planes, and minimal-dependency Rust and TypeScript systems.">
+<meta property="og:title" content="Zain · Cohorra">
+<meta property="og:description" content="Market models and the local systems underneath them. Founder of Cohorra.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zainalzh.github.io/">
+<title>Zain · Cohorra</title>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('zain-theme');
+    var theme = saved === 'paper' || saved === 'night'
+      ? saved
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'paper' : 'night');
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {
+    document.documentElement.dataset.theme = 'night';
+  }
+})();
+</script>
+<style>
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('fonts/CohorraGrotesk-Regular-v1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('fonts/CohorraGrotesk-Medium-v1.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cohorra Grotesk';
+  src: url('fonts/CohorraGrotesk-SemiBold-v1.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --ground: #08090b;
+  --surface: #111318;
+  --ink: #f4f5f7;
+  --soft: #b4b7c0;
+  --quiet: #8a8e9a;
+  --line: #24262d;
+  --lapis: #172557;
+  --lapis-tint: #0f1637;
+  --lapis-line: #33427f;
+  --lapis-quiet: #a9b3d9;
+  --signal: #8fb2ff;
+  --ochre: #e2a24b;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, 'Liberation Serif', serif;
+  --sans: 'Cohorra Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --ground: #f3f1ec;
+  --surface: #eae6dd;
+  --ink: #12162a;
+  --soft: #3b4059;
+  --quiet: #5c6178;
+  --line: #cfcbc1;
+  --lapis: #172557;
+  --lapis-tint: #e3e7f5;
+  --lapis-line: #b9c2e2;
+  --lapis-quiet: #4a5380;
+  --signal: #1f4fb0;
+  --ochre: #9a5d10;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--ground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.62;
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+/* Mobile top bar (shown below 960px) */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.wordmark {
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.wordmark-role {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+  letter-spacing: 0.04em;
+}
+
+/* Theme switch: Cohorra Constitution Art. 6 plain text toggle */
+.sheet-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: var(--quiet);
+}
+
+.sheet-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  min-height: 32px;
+  font: inherit;
+  color: var(--quiet);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.sheet-btn:hover {
+  color: var(--ink);
+}
+
+.sheet-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.sheet-sep {
+  color: var(--line);
+  user-select: none;
+}
+
+/* Two-column editorial layout */
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px 80px;
+}
+
+.rail {
+  display: none;
+}
+
+.main {
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .topbar { display: none; }
+  .page {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 56px;
+    padding: 56px 40px 104px;
+    align-items: start;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 56px;
+    padding-right: 24px;
+    border-right: 1px solid var(--line);
+    min-height: calc(100vh - 112px);
+  }
+  .rail-head {
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail-head .wordmark {
+    display: block;
+    font-size: 1.65rem;
+    margin-bottom: 6px;
+  }
+  .rail-head .wordmark-role {
+    display: block;
+    font-size: 0.76rem;
+    color: var(--quiet);
+  }
+  .rail-nav {
+    list-style: none;
+    margin: 22px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail-nav a {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 0;
+    font-size: 0.88rem;
+    color: var(--quiet);
+    border-left: 2px solid transparent;
+    padding-left: 10px;
+    margin-left: -12px;
+    transition: color 120ms ease, border-color 120ms ease;
+  }
+  .rail-nav a:hover {
+    color: var(--ink);
+  }
+  .rail-nav a.active {
+    color: var(--ink);
+    font-weight: 500;
+    border-left-color: var(--ochre);
+  }
+  .rail-nav .num {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--ochre);
+    width: 18px;
+    flex-shrink: 0;
+  }
+  .rail-foot {
+    margin-top: auto;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rail-links {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--quiet);
+  }
+  .rail-links a:hover {
+    color: var(--signal);
+  }
+}
+
+/* Hero */
+.hero {
+  padding: 40px 0 44px;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 960px) {
+  .hero { padding: 4px 0 52px; }
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ochre);
+  display: inline-block;
+}
+
+.hero h1 {
+  font-family: var(--serif);
+  font-size: clamp(2.15rem, 4.8vw, 3.55rem);
+  font-weight: 400;
+  line-height: 1.07;
+  letter-spacing: -0.022em;
+  max-width: 17ch;
+  margin: 0 0 22px;
+  color: var(--ink);
+}
+
+.hero-lede {
+  font-size: 1.04rem;
+  line-height: 1.66;
+  color: var(--soft);
+  max-width: 60ch;
+  margin: 0 0 26px;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.inline-link {
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.inline-link:hover {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+
+/* Section chrome */
+section.band {
+  padding: 48px 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 28px;
+}
+
+section.band:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 24px;
+}
+
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+  flex-wrap: wrap;
+}
+
+.sec-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sec-num {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ochre);
+  letter-spacing: 0.08em;
+}
+
+.sec-title {
+  font-family: var(--sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: 0;
+}
+
+.sec-sub {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--quiet);
+}
+
+/* 01 Cohorra dedicated Lapis band */
+.cohorra-card {
+  background: var(--lapis-tint);
+  border-top: 1px solid var(--lapis-line);
+  border-bottom: 1px solid var(--lapis-line);
+  border-right: 1px solid var(--lapis-line);
+  border-left: 3px solid var(--lapis);
+  padding: 26px 26px 22px;
+}
+
+.cohorra-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.cohorra-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.cohorra-lockup span {
+  font-family: var(--sans);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.cohorra-tag {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--lapis-quiet);
+  letter-spacing: 0.04em;
+}
+
+.cohorra-body {
+  color: var(--soft);
+  max-width: 64ch;
+  margin: 0 0 22px;
+  font-size: 0.98rem;
+  line-height: 1.66;
+}
+
+.cohorra-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
+  padding: 16px 0 18px;
+  border-top: 1px solid var(--lapis-line);
+  border-bottom: 1px solid var(--lapis-line);
+  margin-bottom: 16px;
+}
+
+@media (max-width: 640px) {
+  .cohorra-strip { grid-template-columns: 1fr; gap: 10px; }
+}
+
+.strip-k {
+  font-family: var(--mono);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.strip-v {
+  font-size: 0.82rem;
+  color: var(--lapis-quiet);
+  margin-top: 2px;
+}
+
+.cohorra-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.cohorra-links a {
+  color: var(--signal);
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+}
+
+.cohorra-links a:hover {
+  border-bottom-color: var(--signal);
+}
+
+/* 02 Verified Numbers: 4x2 hairline ledger (2x4 on mobile) */
+.ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+@media (min-width: 720px) {
+  .ledger-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.metric-cell {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 18px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ground);
+  transition: background 120ms ease;
+}
+
+.metric-cell:hover {
+  background: var(--surface);
+}
+
+.metric-tick {
+  width: 14px;
+  height: 2px;
+  background: var(--ochre);
+  margin-bottom: 10px;
+}
+
+.metric-val {
+  font-family: var(--mono);
+  font-size: clamp(1.22rem, 1.85vw, 1.52rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--ink);
+  margin-bottom: 7px;
+}
+
+.metric-desc {
+  font-size: 0.82rem;
+  line-height: 1.46;
+  color: var(--soft);
+}
+
+.metric-src {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+  align-self: flex-start;
+  border-bottom: 1px solid transparent;
+}
+
+.metric-src:hover {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+
+/* 03 System Stack: theme-reactive schematic SVG + crisp mobile mirror */
+.stack-well {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+}
+
+.stack-svg-wrap {
+  display: none;
+}
+
+.stack-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.stack-svg .tier-lbl {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  fill: var(--quiet);
+}
+
+.stack-svg .node-box {
+  fill: var(--ground);
+  stroke: var(--line);
+  stroke-width: 1;
+  transition: stroke 120ms ease, fill 120ms ease;
+}
+
+.stack-svg .node-box.lapis {
+  fill: var(--lapis-tint);
+  stroke: var(--lapis-line);
+}
+
+.stack-svg a:hover .node-box {
+  stroke: var(--signal);
+}
+
+.stack-svg .node-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--ink);
+}
+
+.stack-svg .node-sub {
+  font-family: var(--sans);
+  font-size: 10px;
+  fill: var(--quiet);
+}
+
+.stack-svg .conn {
+  stroke: var(--line);
+  stroke-width: 1.1;
+  stroke-dasharray: 2 3;
+}
+
+.stack-mobile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 680px) {
+  .stack-svg-wrap { display: block; }
+  .stack-mobile { display: none; }
+}
+
+.m-tier {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.m-tier:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.m-tier-lbl {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ochre);
+  margin-bottom: 8px;
+}
+
+.m-nodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.m-node {
+  display: block;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  padding: 9px 10px;
+}
+
+.m-node.lapis {
+  background: var(--lapis-tint);
+  border-color: var(--lapis-line);
+}
+
+.m-node strong {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.m-node span {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--quiet);
+  margin-top: 2px;
+}
+
+.stack-caption {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--quiet);
+  margin-top: 12px;
+}
+
+/* 04 Open source ledger */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.filter-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 0 10px;
+  margin-bottom: -1px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--quiet);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.filter-btn:hover {
+  color: var(--ink);
+}
+
+.filter-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.repo-group {
+  margin-top: 26px;
+}
+
+.repo-group:first-of-type {
+  margin-top: 8px;
+}
+
+.repo-group[hidden] {
+  display: none;
+}
+
+.group-label {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  margin: 0 0 8px;
+}
+
+.repo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.repo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px 22px;
+  padding: 15px 6px;
+  border-bottom: 1px solid var(--line);
+  transition: background 120ms ease;
+  scroll-margin-top: 32px;
+}
+
+.repo-row:hover {
+  background: var(--surface);
+}
+
+@media (min-width: 740px) {
+  .repo-row {
+    grid-template-columns: minmax(14.5rem, 16.5rem) minmax(0, 1fr) minmax(8.5rem, auto);
+    align-items: baseline;
+    padding: 15px 10px;
+  }
+}
+
+.repo-id {
+  min-width: 0;
+}
+
+.repo-slug {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  word-break: break-word;
+}
+
+.repo-slug:hover {
+  color: var(--signal);
+}
+
+.repo-slug .cohorra-mini {
+  color: var(--signal);
+  flex-shrink: 0;
+}
+
+.repo-stack {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+  margin-top: 3px;
+}
+
+.repo-desc {
+  font-size: 0.91rem;
+  line-height: 1.54;
+  color: var(--soft);
+}
+
+.repo-extra {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--signal);
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+.repo-extra:hover {
+  text-decoration: underline;
+}
+
+.repo-receipt {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+@media (min-width: 740px) {
+  .repo-receipt { text-align: right; }
+}
+
+/* 05 Background (OSU Fisher Finance) */
+.bg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px 44px;
+}
+
+@media (min-width: 780px) {
+  .bg-grid { grid-template-columns: minmax(0, 60ch) 210px; align-items: start; }
+}
+
+.prose p {
+  margin: 0 0 18px;
+  color: var(--soft);
+  font-size: 0.99rem;
+  line-height: 1.72;
+}
+
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.colophon-note {
+  border-top: 2px solid var(--ochre);
+  padding-top: 14px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.65;
+  color: var(--quiet);
+}
+
+.colophon-note strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.colophon-note .sep {
+  display: block;
+  height: 1px;
+  background: var(--line);
+  margin: 12px 0;
+}
+
+/* 06 Contact & Footer */
+.contact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding: 6px 0 28px;
+}
+
+.contact-email {
+  font-family: var(--serif);
+  font-size: clamp(1.45rem, 3vw, 2.05rem);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
+}
+
+.contact-email:hover {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+
+.contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--soft);
+}
+
+.contact-links a:hover {
+  color: var(--signal);
+}
+
+footer.site-foot {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--quiet);
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-brand">
+    <a class="wordmark" href="#top">Zain</a>
+    <span class="wordmark-role">Cohorra</span>
+  </div>
+  <div class="sheet-switch" role="group" aria-label="Color sheet">
+    <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+    <span class="sheet-sep" aria-hidden="true">/</span>
+    <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+  </div>
+</div>
+
+<div class="page">
+  <aside class="rail" aria-label="Section index">
+    <div class="rail-head">
+      <a class="wordmark" href="#top">Zain</a>
+      <span class="wordmark-role">Founder, Cohorra</span>
+    </div>
+
+    <ul class="rail-nav">
+      <li><a href="#cohorra"><span class="num">01</span><span>Cohorra</span></a></li>
+      <li><a href="#receipts"><span class="num">02</span><span>Numbers</span></a></li>
+      <li><a href="#stack"><span class="num">03</span><span>System stack</span></a></li>
+      <li><a href="#oss"><span class="num">04</span><span>Open source</span></a></li>
+      <li><a href="#background"><span class="num">05</span><span>Background</span></a></li>
+      <li><a href="#contact"><span class="num">06</span><span>Contact</span></a></li>
+    </ul>
+
+    <div class="rail-foot">
+      <div class="sheet-switch" role="group" aria-label="Color sheet">
+        <button class="sheet-btn" type="button" data-set-theme="night" aria-pressed="true">Night</button>
+        <span class="sheet-sep" aria-hidden="true">/</span>
+        <button class="sheet-btn" type="button" data-set-theme="paper" aria-pressed="false">Paper</button>
+      </div>
+      <div class="rail-links">
+        <a href="https://github.com/ZainAlzh">github.com/ZainAlzh</a>
+        <a href="https://github.com/Cohorra">github.com/Cohorra</a>
+        <a href="https://x.com/zain_alzh">@zain_alzh</a>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="top">
+    <header class="hero">
+      <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span>COLUMBUS, OH · COHORRA</div>
+      <h1>Market models and the local systems underneath them.</h1>
+      <p class="hero-lede">
+        I'm Zain, founder of Cohorra and a finance major from Ohio State's Fisher College of Business. I spend most of my time building neural market models, running local GPU and RDMA clusters, and shipping small-dependency Rust and TypeScript software tested against real hardware and live markets.
+      </p>
+      <div class="hero-actions">
+        <a class="inline-link" href="https://cohorra.com">cohorra.com</a>
+        <a class="inline-link" href="https://github.com/ZainAlzh">github.com/ZainAlzh</a>
+        <a class="inline-link" href="https://x.com/zain_alzh">@zain_alzh</a>
+        <a class="inline-link" href="mailto:zain@cohorra.com">zain@cohorra.com</a>
+      </div>
+    </header>
+
+    <!-- 01 COHORRA -->
+    <section class="band" id="cohorra">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">01</span>
+          <h2 class="sec-title">Cohorra</h2>
+        </div>
+        <span class="sec-sub">Read-only · non-custodial</span>
+      </div>
+
+      <div class="cohorra-card">
+        <div class="cohorra-top">
+          <div class="cohorra-lockup">
+            <svg viewBox="3.21 2.58 21.19 26.42" width="18" height="22" fill="currentColor" aria-hidden="true">
+              <circle cx="21.5" cy="6.474" r="2.9"/>
+              <circle cx="15.178" cy="5.031" r="2.45"/>
+              <circle cx="9.142" cy="7.4" r="2.367"/>
+              <circle cx="5.489" cy="12.758" r="2.283"/>
+              <circle cx="5.489" cy="19.242" r="2.2"/>
+              <circle cx="9.142" cy="24.6" r="2.117"/>
+              <circle cx="15.178" cy="26.969" r="2.033"/>
+              <circle cx="21.5" cy="25.526" r="1.95"/>
+            </svg>
+            <span>Cohorra Core &amp; Desk</span>
+          </div>
+          <span class="cohorra-tag">cohorra.com · @Cohorra</span>
+        </div>
+
+        <p class="cohorra-body">
+          Cohorra Core is a neural market model trained jointly across 222 crypto, equity, and commodity markets to capture how volatility and cross-asset shocks propagate. It is read-only and non-custodial, graded publicly against simple baselines at cohorra.com/scorecard, and delivered through Cohorra Desk (Web and macOS) alongside a zero-dependency MCP server and public Data API.
+        </p>
+
+        <div class="cohorra-strip">
+          <div>
+            <div class="strip-k">222 live markets</div>
+            <div class="strip-v">Crypto, equities, indices, commodities &amp; FX</div>
+          </div>
+          <div>
+            <div class="strip-k">Public scorecard</div>
+            <div class="strip-v">Graded live vs simple baselines, misses left on record</div>
+          </div>
+          <div>
+            <div class="strip-k">0-dep @cohorra/mcp</div>
+            <div class="strip-v">20 Core &amp; Hyperliquid tools, free live sandbox</div>
+          </div>
+        </div>
+
+        <div class="cohorra-links">
+          <a href="https://cohorra.com/core">cohorra.com/core ↗</a>
+          <a href="https://app.cohorra.com">app.cohorra.com ↗</a>
+          <a href="https://cohorra.com/scorecard">cohorra.com/scorecard ↗</a>
+          <a href="https://github.com/Cohorra">github.com/Cohorra ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 VERIFIED NUMBERS -->
+    <section class="band" id="receipts">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">02</span>
+          <h2 class="sec-title">Verified numbers</h2>
+        </div>
+        <span class="sec-sub">Hardware benches, fuzzers &amp; CI</span>
+      </div>
+
+      <div class="ledger-grid">
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">#1</div>
+            <div class="metric-desc">Lossless (0-ULP, 91.0 SparkIndex) TP=4 DeepSeek-V4.1-Flash on SparkModelBench P5</div>
+          </div>
+          <a class="metric-src" href="https://github.com/Cohorra/cohorra-ds41-fast">cohorra-ds41-fast ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">342.5 tok/s</div>
+            <div class="metric-desc">Single-stream decode on 3x RTX PRO 6000 (sm_120) TP=3 Marlin + MTP-5 (GSM8K 5/5)</div>
+          </div>
+          <a class="metric-src" href="https://github.com/ZainAlzh/blackwell-tp3-vllm">blackwell-tp3-vllm ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">16.9 us</div>
+            <div class="metric-desc">10 KiB all-reduce over switchless 200 Gb/s ConnectX-7 RoCEv2 (vs 91 us NCCL)</div>
+          </div>
+          <a class="metric-src" href="https://github.com/Cohorra/dgx-spark-networking">dgx-spark-networking ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">630 MiB/s</div>
+            <div class="metric-desc">Pure-Rust dynamic-Huffman DEFLATE in barehttp (0 unsafe, 7 deps, 94.9k req/s)</div>
+          </div>
+          <a class="metric-src" href="https://github.com/ZainAlzh/barehttp">barehttp ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">222</div>
+            <div class="metric-desc">Live crypto, equity, and commodity markets served on Cohorra Core and Desk</div>
+          </div>
+          <a class="metric-src" href="https://cohorra.com/scorecard">cohorra.com/scorecard ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">&lt; 1e-5</div>
+            <div class="metric-desc">Max abs error vs single-rank SDPA on 2x2 ring CFG+Ulysses SP multi-process Gloo CI</div>
+          </div>
+          <a class="metric-src" href="https://github.com/ZainAlzh/ulysses-dit-dist">ulysses-dit-dist ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">581</div>
+            <div class="metric-desc">Automated security &amp; crypto CI tests (+ 6 Playwright E2E specs) on securechat</div>
+          </div>
+          <a class="metric-src" href="https://github.com/ZainAlzh/securechat">securechat ↗</a>
+        </div>
+
+        <div class="metric-cell">
+          <div>
+            <div class="metric-tick"></div>
+            <div class="metric-val">0 deps</div>
+            <div class="metric-desc">Runtime dependencies across @cohorra/mcp, glchart, spark-router, clock-control &amp; workers-mcp</div>
+          </div>
+          <a class="metric-src" href="#oss">open source ledger ↓</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 SYSTEM STACK -->
+    <section class="band" id="stack">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">03</span>
+          <h2 class="sec-title">System stack</h2>
+        </div>
+        <span class="sec-sub">14 public repos · silicon to markets</span>
+      </div>
+
+      <div class="stack-well">
+        <div class="stack-svg-wrap">
+          <svg class="stack-svg" viewBox="0 0 820 318" role="img" aria-label="Four-tier architecture schematic linking hardware, serving, multi-agent control, and markets repositories">
+            <!-- Vertical flow connectors -->
+            <line class="conn" x1="210" y1="68" x2="210" y2="294"/>
+            <line class="conn" x1="415" y1="68" x2="415" y2="294"/>
+            <line class="conn" x1="620" y1="68" x2="620" y2="294"/>
+
+            <!-- Tier 4: Markets & Interfaces -->
+            <text class="tier-lbl" x="4" y="31">T4 · MARKETS</text>
+            <text class="tier-lbl" x="4" y="45">&amp; INTERFACES</text>
+            <a href="#cohorra">
+              <rect class="node-box lapis" x="116" y="10" width="166" height="50"/>
+              <text class="node-title" x="126" y="31">Cohorra Core</text>
+              <text class="node-sub" x="126" y="47">222 markets · scorecard</text>
+            </a>
+            <a href="#repo-glchart">
+              <rect class="node-box" x="292" y="10" width="166" height="50"/>
+              <text class="node-title" x="302" y="31">glchart</text>
+              <text class="node-sub" x="302" y="47">0-dep WebGL2 + MC FBO</text>
+            </a>
+            <a href="#repo-cohorra-mcp">
+              <rect class="node-box lapis" x="468" y="10" width="166" height="50"/>
+              <text class="node-title" x="478" y="31">cohorra-mcp</text>
+              <text class="node-sub" x="478" y="47">0-dep Node · 20 tools</text>
+            </a>
+            <a href="#repo-market-world-bench">
+              <rect class="node-box" x="644" y="10" width="170" height="50"/>
+              <text class="node-title" x="654" y="31">market-world-bench</text>
+              <text class="node-sub" x="654" y="47">58 perps · 240s commit</text>
+            </a>
+
+            <!-- Tier 3: Multi-Agent Control & Grounding -->
+            <text class="tier-lbl" x="4" y="109">T3 · AGENTS</text>
+            <text class="tier-lbl" x="4" y="123">&amp; GROUNDING</text>
+            <a href="#repo-viz">
+              <rect class="node-box" x="116" y="88" width="224" height="50"/>
+              <text class="node-title" x="126" y="109">viz (Rust 2024)</text>
+              <text class="node-sub" x="126" y="125">SQLite WAL CAS · worktrees · leases</text>
+            </a>
+            <a href="#repo-local-code-grounding">
+              <rect class="node-box" x="350" y="88" width="228" height="50"/>
+              <text class="node-title" x="360" y="109">local-code-grounding</text>
+              <text class="node-sub" x="360" y="125">AST + FTS5 + Qdrant · flock swap</text>
+            </a>
+            <a href="#repo-local-llm-workers-mcp">
+              <rect class="node-box" x="588" y="88" width="226" height="50"/>
+              <text class="node-title" x="598" y="109">local-llm-workers-mcp</text>
+              <text class="node-sub" x="598" y="125">Audit &amp; code sandbox · warm KV</text>
+            </a>
+
+            <!-- Tier 2: Inference, Routing & Transport -->
+            <text class="tier-lbl" x="4" y="187">T2 · SERVING</text>
+            <text class="tier-lbl" x="4" y="201">&amp; TRANSPORT</text>
+            <a href="#repo-cohorra-ds41-fast">
+              <rect class="node-box lapis" x="116" y="166" width="132" height="50"/>
+              <text class="node-title" x="124" y="187">cohorra-ds41</text>
+              <text class="node-sub" x="124" y="203">TP=4 · 0-ULP</text>
+            </a>
+            <a href="#repo-blackwell-tp3-vllm">
+              <rect class="node-box" x="256" y="166" width="132" height="50"/>
+              <text class="node-title" x="264" y="187">blackwell-tp3</text>
+              <text class="node-sub" x="264" y="203">sm_120 · 342.5/s</text>
+            </a>
+            <a href="#repo-ulysses-dit-dist">
+              <rect class="node-box" x="396" y="166" width="136" height="50"/>
+              <text class="node-title" x="404" y="187">ulysses-dit-dist</text>
+              <text class="node-sub" x="404" y="203">2x2 ring · SP+CFG</text>
+            </a>
+            <a href="#repo-spark-router">
+              <rect class="node-box" x="540" y="166" width="132" height="50"/>
+              <text class="node-title" x="548" y="187">spark-router</text>
+              <text class="node-sub" x="548" y="203">0-drop SSE swap</text>
+            </a>
+            <a href="#repo-barehttp">
+              <rect class="node-box" x="680" y="166" width="134" height="50"/>
+              <text class="node-title" x="688" y="187">barehttp + chat</text>
+              <text class="node-sub" x="688" y="203">0 unsafe · E2EE</text>
+            </a>
+
+            <!-- Tier 1: Metal, Collectives & Thermal -->
+            <text class="tier-lbl" x="4" y="265">T1 · METAL</text>
+            <text class="tier-lbl" x="4" y="279">&amp; THERMAL</text>
+            <a href="#repo-dgx-spark-networking">
+              <rect class="node-box lapis" x="116" y="244" width="342" height="50"/>
+              <text class="node-title" x="128" y="265">Cohorra/dgx-spark-networking</text>
+              <text class="node-sub" x="128" y="281">200 Gb/s ConnectX-7 RoCEv2 · lockless ibv_td · 16.9 us all-reduce</text>
+            </a>
+            <a href="#repo-spark-clock-control">
+              <rect class="node-box" x="468" y="244" width="346" height="50"/>
+              <text class="node-title" x="480" y="265">ZainAlzh/spark-clock-control</text>
+              <text class="node-sub" x="480" y="281">0-spawn ctypes NVML 6-rung ladder · Grace X925 IRQ isolation</text>
+            </a>
+          </svg>
+        </div>
+
+        <!-- Mobile readable grid mirror -->
+        <div class="stack-mobile" aria-label="System stack tiers">
+          <div class="m-tier">
+            <div class="m-tier-lbl">T4 · Markets &amp; Interfaces</div>
+            <div class="m-nodes">
+              <a class="m-node lapis" href="#cohorra"><strong>Cohorra Core</strong><span>222 markets</span></a>
+              <a class="m-node" href="#repo-glchart"><strong>glchart</strong><span>WebGL2 + MC FBO</span></a>
+              <a class="m-node lapis" href="#repo-cohorra-mcp"><strong>cohorra-mcp</strong><span>0-dep · 20 tools</span></a>
+              <a class="m-node" href="#repo-market-world-bench"><strong>market-world-bench</strong><span>58 perps eval</span></a>
+            </div>
+          </div>
+          <div class="m-tier">
+            <div class="m-tier-lbl">T3 · Multi-Agent Control &amp; Grounding</div>
+            <div class="m-nodes">
+              <a class="m-node" href="#repo-viz"><strong>viz</strong><span>Rust WAL CAS</span></a>
+              <a class="m-node" href="#repo-local-code-grounding"><strong>local-code-grounding</strong><span>AST + Qdrant</span></a>
+              <a class="m-node" href="#repo-local-llm-workers-mcp"><strong>workers-mcp</strong><span>Audit &amp; code</span></a>
+            </div>
+          </div>
+          <div class="m-tier">
+            <div class="m-tier-lbl">T2 · Inference, Routing &amp; Transport</div>
+            <div class="m-nodes">
+              <a class="m-node lapis" href="#repo-cohorra-ds41-fast"><strong>cohorra-ds41-fast</strong><span>TP=4 0-ULP</span></a>
+              <a class="m-node" href="#repo-blackwell-tp3-vllm"><strong>blackwell-tp3-vllm</strong><span>342.5 tok/s</span></a>
+              <a class="m-node" href="#repo-ulysses-dit-dist"><strong>ulysses-dit-dist</strong><span>2x2 ring SP+CFG</span></a>
+              <a class="m-node" href="#repo-spark-router"><strong>spark-router</strong><span>0-drop SSE</span></a>
+              <a class="m-node" href="#repo-barehttp"><strong>barehttp</strong><span>0 unsafe HTTP</span></a>
+              <a class="m-node" href="#repo-securechat"><strong>securechat</strong><span>581 CI E2EE</span></a>
+            </div>
+          </div>
+          <div class="m-tier">
+            <div class="m-tier-lbl">T1 · Metal, Collectives &amp; Thermal</div>
+            <div class="m-nodes">
+              <a class="m-node lapis" href="#repo-dgx-spark-networking"><strong>dgx-spark-networking</strong><span>16.9 us RoCEv2</span></a>
+              <a class="m-node" href="#repo-spark-clock-control"><strong>spark-clock-control</strong><span>NVML + X925</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack-caption">Click any block to jump to its repository row below. Blue-tinted blocks live under github.com/Cohorra.</div>
+      </div>
+    </section>
+
+    <!-- 04 OPEN SOURCE -->
+    <section class="band" id="oss">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">04</span>
+          <h2 class="sec-title">Open source</h2>
+        </div>
+        <span class="sec-sub">11 personal · 3 Cohorra OSS</span>
+      </div>
+
+      <div class="filter-bar" role="group" aria-label="Filter repositories by discipline">
+        <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">All (14)</button>
+        <button class="filter-btn" type="button" data-filter="gpu" aria-pressed="false">GPU, Thermal &amp; Collectives (6)</button>
+        <button class="filter-btn" type="button" data-filter="agent" aria-pressed="false">Multi-Agent (3)</button>
+        <button class="filter-btn" type="button" data-filter="systems" aria-pressed="false">Systems, Eval &amp; Security (5)</button>
+      </div>
+
+      <!-- Group A: GPU, Thermal & Collectives (6) -->
+      <div class="repo-group" data-group="gpu">
+        <h3 class="group-label">A · GPU inference, thermal control &amp; collectives</h3>
+        <ul class="repo-list">
+          <li class="repo-row" id="repo-cohorra-ds41-fast">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/Cohorra/cohorra-ds41-fast">
+                <svg class="cohorra-mini" viewBox="3.21 2.58 21.19 26.42" width="11" height="14" fill="currentColor" aria-hidden="true"><circle cx="21.5" cy="6.474" r="2.9"/><circle cx="15.178" cy="5.031" r="2.45"/><circle cx="9.142" cy="7.4" r="2.367"/><circle cx="5.489" cy="12.758" r="2.283"/><circle cx="5.489" cy="19.242" r="2.2"/><circle cx="9.142" cy="24.6" r="2.117"/><circle cx="15.178" cy="26.969" r="2.033"/><circle cx="21.5" cy="25.526" r="1.95"/></svg>
+                Cohorra/cohorra-ds41-fast
+              </a>
+              <span class="repo-stack">CUDA sm_121a · C++17 · Rust</span>
+            </div>
+            <div class="repo-desc">Bit-exact (0-ULP) TP=4 DeepSeek-V4.1-Flash serving on 4x GB10 (512 GB) with single-fence decode AllReduce, 5-slot Direct-MR RoCE ring, and lossless draft-only speculative accelerators.</div>
+            <div class="repo-receipt">#1 · 91.0 SparkIndex</div>
+          </li>
+
+          <li class="repo-row" id="repo-dgx-spark-networking">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/Cohorra/dgx-spark-networking">
+                <svg class="cohorra-mini" viewBox="3.21 2.58 21.19 26.42" width="11" height="14" fill="currentColor" aria-hidden="true"><circle cx="21.5" cy="6.474" r="2.9"/><circle cx="15.178" cy="5.031" r="2.45"/><circle cx="9.142" cy="7.4" r="2.367"/><circle cx="5.489" cy="12.758" r="2.283"/><circle cx="5.489" cy="19.242" r="2.2"/><circle cx="9.142" cy="24.6" r="2.117"/><circle cx="15.178" cy="26.969" r="2.033"/><circle cx="21.5" cy="25.526" r="1.95"/></svg>
+                Cohorra/dgx-spark-networking
+              </a>
+              <span class="repo-stack">C (ibverbs/mlx5) · Python</span>
+            </div>
+            <div class="repo-desc">Switchless 200 Gb/s ConnectX-7 RoCEv2 relay mesh with lockless thread domains (ibv_td), ARM64 outer-shareable memory barriers, and an ASan/UBSan offline RDMA state-machine simulator.</div>
+            <div class="repo-receipt">16.9 us all-reduce</div>
+          </li>
+
+          <li class="repo-row" id="repo-blackwell-tp3-vllm">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/blackwell-tp3-vllm">ZainAlzh/blackwell-tp3-vllm</a>
+              <span class="repo-stack">Python · Triton · Shell</span>
+            </div>
+            <div class="repo-desc">Non-mutating TP=3 head/MoE padding (64 to 66, 2048 to 2112) and sm_120 Triton sparse MLA overlays for GLM-5.3-Flash-NVFP4 on 3x RTX PRO 6000, with full 13-trial A/B ladder.</div>
+            <div class="repo-receipt">342.5 tok/s · GSM8K 5/5</div>
+          </li>
+
+          <li class="repo-row" id="repo-ulysses-dit-dist">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/ulysses-dit-dist">ZainAlzh/ulysses-dit-dist</a>
+              <span class="repo-stack">PyTorch · Distributed · Apache-2.0</span>
+            </div>
+            <div class="repo-desc">DeepSpeed Ulysses sequence parallelism (fused QKV All-to-All, per-rank INT8 LocalHeadPrefixCache) and 1-hop switchless 2x2 ring CFG+SP collectives for 3D/4D/5D DiTs, plus optional GPL-3.0 ComfyUI adapter.</div>
+            <div class="repo-receipt">&lt; 1e-5 · 12 Gloo tests</div>
+          </li>
+
+          <li class="repo-row" id="repo-spark-clock-control">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/spark-clock-control">ZainAlzh/spark-clock-control</a>
+              <span class="repo-stack">Python ctypes NVML · Bash · 0 deps</span>
+            </div>
+            <div class="repo-desc">Zero-spawn 2 Hz libnvidia-ml thermal and dI/dt clock governor (decoupled 6-rung GPU and 4-rung CPU ladders, feedforward ACPI fan floor) paired with stock-sysfs Grace X925 cpuidle and IRQ isolation.</div>
+            <div class="repo-receipt">74 invariants · 0 forks</div>
+          </li>
+
+          <li class="repo-row" id="repo-spark-router">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/spark-router">ZainAlzh/spark-router</a>
+              <span class="repo-stack">Python stdlib HTTP/1.1 · 0 deps</span>
+            </div>
+            <div class="repo-desc">Multi-engine cluster router with zero-drop SSE keepalive cold swaps, interactive-first slot scheduling, MSG_PEEK dead-client eviction, single-tool turn guard, and fail-closed training lock protection.</div>
+            <div class="repo-receipt">0-drop SSE · 44 pytest</div>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Group B: Multi-Agent Infrastructure (3) -->
+      <div class="repo-group" data-group="agent">
+        <h3 class="group-label">B · Multi-agent infrastructure</h3>
+        <ul class="repo-list">
+          <li class="repo-row" id="repo-viz">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/viz">ZainAlzh/viz</a>
+              <span class="repo-stack">Rust 2024 · SQLite WAL · MCP</span>
+            </div>
+            <div class="repo-desc">Headless multi-agent control plane with single-writer SQLite WAL CAS, OS process-tree teardown (Job Objects / PR_SET_PDEATHSIG), isolated git worktrees, globset write leases, and per-turn MCP tokens.</div>
+            <div class="repo-receipt">6.4k LOC · 39 tests</div>
+          </li>
+
+          <li class="repo-row" id="repo-local-code-grounding">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/local-code-grounding">ZainAlzh/local-code-grounding</a>
+              <span class="repo-stack">Python · Tree-sitter · Qdrant · MCP</span>
+            </div>
+            <div class="repo-desc">Self-hosted AST graph, SQLite FTS5, Qdrant, and cross-encoder reranker behind fail-closed flock atomic generation swaps and rollbacks, exposing 8 REST routes and 5 FastMCP tools.</div>
+            <div class="repo-receipt">1.00 recall@10 · 0 fab</div>
+          </li>
+
+          <li class="repo-row" id="repo-local-llm-workers-mcp">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/local-llm-workers-mcp">ZainAlzh/local-llm-workers-mcp</a>
+              <span class="repo-stack">Python stdlib MCP · 0 deps</span>
+            </div>
+            <div class="repo-desc">Stdio JSON-RPC 2.0 MCP server dispatching bounded parallel read-only audits and branch-isolated, allowlisted code edits onto local OpenAI-compatible servers with warm KV followups and pluggable RulePolicy.</div>
+            <div class="repo-receipt">6 MCP tools · 0 deps</div>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Group C: Core Systems, Evaluation, Charting & Security (5) -->
+      <div class="repo-group" data-group="systems">
+        <h3 class="group-label">C · Core systems, evaluation, charting &amp; security</h3>
+        <ul class="repo-list">
+          <li class="repo-row" id="repo-barehttp">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/barehttp">ZainAlzh/barehttp</a>
+              <span class="repo-stack">Rust 2024 · 0 unsafe · 7 deps</span>
+            </div>
+            <div class="repo-desc">Replaces ~400 transitive networking crates with 5.4k LOC pure-Rust HTTP/1.1 keep-alive, SSE, RFC 6455 WebSocket, DEFLATE/gzip, WHATWG URL, and TLS 1.3 ticket-safe pooling.</div>
+            <div class="repo-receipt">94.9k req/s · 630 MiB/s</div>
+          </li>
+
+          <li class="repo-row" id="repo-market-world-bench">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/market-world-bench">ZainAlzh/market-world-bench</a>
+              <span class="repo-stack">Python · numpy/scipy · SQLite WAL</span>
+            </div>
+            <div class="repo-desc">Forward-only probabilistic forecasting benchmark across 58 round-the-clock Hyperliquid perpetuals and 7 horizons, enforcing 4-minute hard commit gates, flock hash-chained ledgers, and CRPS + variogram scoring.</div>
+            <div class="repo-receipt">58 perps · 64 tests</div>
+          </li>
+
+          <li class="repo-row" id="repo-glchart">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/glchart">ZainAlzh/glchart</a>
+              <span class="repo-stack">TypeScript · WebGL2 · 0 deps</span>
+            </div>
+            <div class="repo-desc">Zero-dependency WebGL2 financial charting and 1,024-path R32F GPU Monte Carlo fan engine with LRU FBO caching, automatic Canvas2D fallback, 11 indicators, and 12 drawing tools.<a class="repo-extra" href="https://zainalzh.github.io/glchart/">live demo ↗</a></div>
+            <div class="repo-receipt">0 deps · live WebGL2</div>
+          </li>
+
+          <li class="repo-row" id="repo-securechat">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/ZainAlzh/securechat">ZainAlzh/securechat</a>
+              <span class="repo-stack">TypeScript · Python · nftables</span>
+            </div>
+            <div class="repo-desc">Tailscale CGNAT E2EE direct messenger with X25519/Ed25519/Argon2id, BLAKE2b hash-chained history, ciphertext-only blind relay, Ed25519 verify-before-serve assets, and UID-972 deny-all egress fence.</div>
+            <div class="repo-receipt">581 CI + 6 E2E</div>
+          </li>
+
+          <li class="repo-row" id="repo-cohorra-mcp">
+            <div class="repo-id">
+              <a class="repo-slug" href="https://github.com/Cohorra/cohorra-mcp">
+                <svg class="cohorra-mini" viewBox="3.21 2.58 21.19 26.42" width="11" height="14" fill="currentColor" aria-hidden="true"><circle cx="21.5" cy="6.474" r="2.9"/><circle cx="15.178" cy="5.031" r="2.45"/><circle cx="9.142" cy="7.4" r="2.367"/><circle cx="5.489" cy="12.758" r="2.283"/><circle cx="5.489" cy="19.242" r="2.2"/><circle cx="9.142" cy="24.6" r="2.117"/><circle cx="15.178" cy="26.969" r="2.033"/><circle cx="21.5" cy="25.526" r="1.95"/></svg>
+                Cohorra/cohorra-mcp
+              </a>
+              <span class="repo-stack">Node ESM · 0 deps · MIT</span>
+            </div>
+            <div class="repo-desc">Zero-dependency MCP server, CLI, and client SDK exposing Cohorra Core and 20 Hyperliquid microstructure and execution tools with streaming byte guards and a free live sandbox.</div>
+            <div class="repo-receipt">0 deps · 65 tests</div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 05 BACKGROUND -->
+    <section class="band" id="background">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">05</span>
+          <h2 class="sec-title">Background</h2>
+        </div>
+        <span class="sec-sub">Fisher College of Business · Finance</span>
+      </div>
+
+      <div class="bg-grid">
+        <div class="prose">
+          <p>
+            I studied finance at The Ohio State University's Fisher College of Business. Most classmates spent those years working through coffee chats, case competitions, and summer analyst recruiting. That route makes sense if you want a bank or fund seat. I spent my spare hours pulling live market feeds, running my own backtests, and learning the hard way how quickly a clean classroom assumption falls apart on a real order book.
+          </p>
+          <p>
+            That tinkering grew into Cohorra, and every infrastructure repo on this page came out of a bottleneck I ran into while building it. Early futures research showed me how quietly lookahead bias creeps into backtests, which led to forward-only grading and hash-chained ledgers. Running coding and research agents around the clock against cloud APIs got expensive and hit rate limits, which pulled me into a 4x DGX Spark cluster, 200 Gb/s ConnectX-7 RoCEv2 collectives, NVML thermal governors, and lossless CUDA serving. Auditing third-party licenses for Cohorra Desk turned up roughly 400 Rust crates mostly there to speak HTTP, WebSockets, and gzip, which is how barehttp happened.
+          </p>
+          <p>
+            I work solo, so most of my output comes from careful system boundaries and parallel coding agents running on my own hardware. I try to hold every piece of work to checks that are hard to fool: a compiler, a differential fuzzer, a simple baseline model, or a live public scorecard.
+          </p>
+        </div>
+
+        <aside class="colophon-note" aria-label="Academic and company summary">
+          <strong>The Ohio State University</strong>
+          Fisher College of Business<br>
+          B.S.B.A. Finance
+          <span class="sep"></span>
+          <strong>Cohorra</strong>
+          Founder<br>
+          Markets &amp; AI systems infra
+          <span class="sep"></span>
+          <strong>Verification rule</strong>
+          Compiler, fuzzer, baseline, or live scorecard.
+        </aside>
+      </div>
+    </section>
+
+    <!-- 06 CONTACT -->
+    <section class="band" id="contact">
+      <div class="sec-head">
+        <div class="sec-title-wrap">
+          <span class="sec-num">06</span>
+          <h2 class="sec-title">Contact</h2>
+        </div>
+        <span class="sec-sub">Direct lines</span>
+      </div>
+
+      <div class="contact-row">
+        <a class="contact-email" href="mailto:zain@cohorra.com">zain@cohorra.com</a>
+        <div class="contact-links">
+          <a href="https://github.com/ZainAlzh">github.com/ZainAlzh ↗</a>
+          <a href="https://github.com/Cohorra">github.com/Cohorra ↗</a>
+          <a href="https://x.com/zain_alzh">@zain_alzh ↗</a>
+          <a href="https://cohorra.com">cohorra.com ↗</a>
+        </div>
+      </div>
+
+      <footer class="site-foot">
+        <span>Zain · Columbus, OH</span>
+        <span>Static HTML + OFL Cohorra Grotesk. No analytics, no cookies, no third-party requests.</span>
+      </footer>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var buttons = document.querySelectorAll('[data-set-theme]');
+  function applyTheme(theme) {
+    root.dataset.theme = theme;
+    buttons.forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.setTheme === theme ? 'true' : 'false');
+    });
+    try { localStorage.setItem('zain-theme', theme); } catch (e) {}
+  }
+  applyTheme(root.dataset.theme === 'paper' ? 'paper' : 'night');
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { applyTheme(b.dataset.setTheme); });
+  });
+
+  var filterBtns = document.querySelectorAll('[data-filter]');
+  var groups = document.querySelectorAll('[data-group]');
+  filterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var val = btn.dataset.filter;
+      filterBtns.forEach(function (b) {
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+      });
+      groups.forEach(function (g) {
+        g.hidden = val !== 'all' && g.dataset.group !== val;
+      });
+    });
+  });
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('.rail-nav a'));
+  if ('IntersectionObserver' in window && navLinks.length) {
+    var byId = {};
+    navLinks.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && byId[entry.target.id]) {
+          navLinks.forEach(function (a) { a.classList.remove('active'); });
+          byId[entry.target.id].classList.add('active');
+        }
+      });
+    }, { rootMargin: '-18% 0px -65% 0px' });
+    Object.keys(byId).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+})();
+</script>
+</body>
+</html>
